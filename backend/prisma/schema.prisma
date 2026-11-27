@@ -188,6 +188,8 @@ model Employee {
   projectsCreated    Project[]           @relation("ProjectCreator")
   docsCreated        ProjectDoc[]        @relation("ProjectDocCreator")
   docsEdited         ProjectDoc[]        @relation("ProjectDocEditor")
+  notesCreated       ProjectNote[]       @relation("ProjectNoteCreator")
+  notesDone          ProjectNote[]       @relation("ProjectNoteCompleter")
   mapsUploaded       SiteMap[]           @relation("SiteMapCreator")
   mapRegionsCreated  MapRegion[]         @relation("MapRegionCreator")
   mapRegionLinks     MapRegionAssignee[]
@@ -870,6 +872,7 @@ model Project {
   tasks       Task[]
   patchWeeks  PatchWeek[]
   docs        ProjectDoc[]
+  notes       ProjectNote[]
 }
 
 /// A design document or note of a project (the GDD tab): one page of text,
@@ -893,6 +896,39 @@ model ProjectDoc {
   updatedAt     DateTime  @updatedAt
 
   @@index([projectId, section])
+}
+
+/// What a shared project note is about. A fixed list, so the GDD can colour and
+/// filter by it.
+enum NoteTag {
+  BUG
+  SUGGESTION
+  IDEA
+  QUESTION
+}
+
+/// One line of a project's shared notes (the "Team notes" page of the GDD): a
+/// bug somebody saw while playing, a suggestion, an idea... Anyone adds one and
+/// anyone ticks it off as done; the author or a board manager edits or deletes
+/// it. Restrict on the project, like its documents. Names are snapshots.
+model ProjectNote {
+  id            Int       @id @default(autoincrement())
+  projectId     Int
+  project       Project   @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  text          String
+  tag           NoteTag
+  createdById   Int?
+  createdBy     Employee? @relation("ProjectNoteCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdByName String
+  /// Set when somebody ticks it off; null while it is still open.
+  doneAt        DateTime?
+  doneById      Int?
+  doneBy        Employee? @relation("ProjectNoteCompleter", fields: [doneById], references: [id], onDelete: SetNull)
+  doneByName    String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([projectId, createdAt])
 }
 
 /// A map image the team marks sectors on (a project's Maps tab, on trial).

@@ -136,6 +136,11 @@ export function emitDocsChanged(payload: { projectId: number; docId: number }) {
   io?.emit("docs:changed", payload);
 }
 
+/** A project's shared GDD notes changed: one added, ticked, edited or deleted. */
+export function emitNotesChanged(payload: { projectId: number }) {
+  io?.emit("notes:changed", payload);
+}
+
 /** A map or one of its sectors changed. Everyone can see every map. */
 export function emitMapsChanged(payload: { mapId: number }) {
   io?.emit("maps:changed", payload);

@@ -3,6 +3,7 @@ import {
   ArticleOutlined,
   DeleteOutlineRounded,
   EditRounded,
+  PushPinOutlined,
   SearchRounded,
 } from "@mui/icons-material";
 import {
@@ -30,6 +31,7 @@ import { useOnReconnect, useSocketEvent } from "../../realtime/useSocketEvent";
 import { canManageTasks } from "../roles";
 import { formatCommentDate } from "../tasks/datetime";
 import DocText from "./DocText";
+import NotesPanel from "./NotesPanel";
 import {
   createDoc,
   deleteDoc,
@@ -51,6 +53,8 @@ export default function DocsTab({ projectId }: { projectId: number }) {
   const { me } = useOutletContext<AppOutletContext>();
   const [searchParams, setSearchParams] = useSearchParams();
   const docId = Number(searchParams.get("doc")) || null;
+  /** The pinned shared-notes page is open instead of a document. */
+  const notesView = searchParams.get("view") === "notes";
 
   const [docs, setDocs] = useState<DocSummary[] | null>(null);
   const [doc, setDoc] = useState<ProjectDoc | null>(null);
@@ -128,6 +132,12 @@ export default function DocsTab({ projectId }: { projectId: number }) {
     setDraft(null);
     setCreating(false);
     setSearchParams({ doc: String(id) }, { replace: true });
+  }
+
+  function openNotes() {
+    setDraft(null);
+    setCreating(false);
+    setSearchParams({ view: "notes" }, { replace: true });
   }
 
   function startNew() {
@@ -221,6 +231,18 @@ export default function DocsTab({ projectId }: { projectId: number }) {
             />
           </Stack>
 
+          <ListItemButton
+            selected={notesView && !draft}
+            onClick={openNotes}
+            sx={{ borderRadius: "8px", mt: 1 }}
+          >
+            <PushPinOutlined fontSize="small" sx={{ mr: 1, color: "primary.main" }} />
+            <ListItemText
+              primary={t("notes.title")}
+              slotProps={{ primary: { noWrap: true, sx: { fontWeight: 700 } } }}
+            />
+          </ListItemButton>
+
           {docs.length === 0 ? (
             <Typography variant="body2" color="text.secondary" sx={{ mt: 2, px: 1 }}>
               {t("docs.empty")}
@@ -235,7 +257,7 @@ export default function DocsTab({ projectId }: { projectId: number }) {
                   {items.map((item) => (
                     <ListItemButton
                       key={item.id}
-                      selected={item.id === docId && !creating}
+                      selected={item.id === docId && !creating && !notesView}
                       onClick={() => open(item.id)}
                       sx={{ borderRadius: "8px" }}
                     >
@@ -304,6 +326,8 @@ export default function DocsTab({ projectId }: { projectId: number }) {
                 </Button>
               </Stack>
             </Stack>
+          ) : notesView ? (
+            <NotesPanel projectId={projectId} />
           ) : doc ? (
             <Box>
               <Stack direction="row" spacing={1} sx={{ alignItems: "flex-start" }}>

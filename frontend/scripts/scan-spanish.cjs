@@ -20,6 +20,12 @@ const ROOT = path.join(__dirname, "..", "src");
 /** Only the legacy redirect paths in App.tsx are expected to stay Spanish. */
 const ALLOWED = [/\/(tareas|resumen|registro|recuperar-clave)/];
 
+/**
+ * Files whose Spanish is data, never shown: the filler words the "is this note
+ * already written down?" check ignores.
+ */
+const DATA_FILES = [path.join("components", "docs", "noteSimilarity.ts")];
+
 const WORDS = [
   "el","la","los","las","un","una","unos","unas","del","al","de","en","con","por","para",
   "que","como","pero","sin","sobre","entre","hasta","desde","cuando","donde","porque",
@@ -103,6 +109,7 @@ let total = 0;
 for (const file of files) {
   // The catalogue is the one place Spanish belongs.
   if (file.includes(`${path.sep}i18n${path.sep}`)) continue;
+  if (DATA_FILES.some((data) => file.endsWith(data))) continue;
 
   const lines = fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n").split("\n");
   const hits = [];

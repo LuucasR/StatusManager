@@ -98,7 +98,7 @@ router.patch("/:id", async (req, res) => {
 
 /**
  * Takes its maps and their sectors with it; the dashboard says so before
- * asking. Tasks, patch notes and documents are real work: a project that has
+ * asking. Tasks, patch notes, documents and notes are real work: a project that has
  * any is refused rather than wiping them.
  */
 router.delete("/:id", async (req, res) => {
@@ -111,15 +111,15 @@ router.delete("/:id", async (req, res) => {
     // deleted again is no work to protect.
     select: {
       _count: {
-        select: { tasks: true, docs: true, patchWeeks: { where: { entries: { some: {} } } } },
+        select: { tasks: true, docs: true, notes: true, patchWeeks: { where: { entries: { some: {} } } } },
       },
     },
   });
   if (!work) return res.status(404).json(PROJECT_NOT_FOUND);
-  if (work._count.tasks || work._count.patchWeeks || work._count.docs) {
+  if (work._count.tasks || work._count.patchWeeks || work._count.docs || work._count.notes) {
     return res.status(409).json({
       code: "PROJECT_NOT_EMPTY",
-      message: "The project has tasks, patch notes or documents; it cannot be deleted",
+      message: "The project has tasks, patch notes, documents or notes; it cannot be deleted",
     });
   }
 

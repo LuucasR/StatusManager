@@ -29,6 +29,7 @@ import announcementsRoutes from "./announcements/announcements.routes";
 import mapsRoutes from "./maps/maps.routes";
 import projectsRoutes from "./projects/projects.routes";
 import docsRoutes from "./docs/docs.routes";
+import notesRoutes from "./docs/notes.routes";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -74,7 +75,7 @@ app.use(
 // history: with 10 active people it drained in minutes. Same for chat, which
 // spends a request per message, per read receipt and per page.
 app.use(
-  ["/activities", "/admin", "/tasks", "/chat", "/notifications", "/workday", "/attendance", "/patch-notes", "/downloads", "/warnings", "/maps", "/projects", "/docs"],
+  ["/activities", "/admin", "/tasks", "/chat", "/notifications", "/workday", "/attendance", "/patch-notes", "/downloads", "/warnings", "/maps", "/projects", "/docs", "/notes"],
   rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 900,
@@ -106,6 +107,7 @@ app.use("/announcements", announcementsRoutes);
 app.use("/projects", projectsRoutes);
 // A project's GDD tab: everyone reads and writes, deletes are guarded inside.
 app.use("/docs", docsRoutes);
+app.use("/notes", notesRoutes);
 // A project's Maps tab, on trial. Everyone looks; board managers upload and
 // draw, guarded inside.
 app.use("/maps", mapsRoutes);

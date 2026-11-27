@@ -1,0 +1,157 @@
+import { Router, type Response } from "express";
+import { z } from "zod";
+import prisma from "../prisma/client";
+import { requireAuth } from "../auth/auth.middleware";
+import { canManageTasks } from "../auth/roles";
+import { emitNotesChanged } from "../realtime";
+
+/**
+ * A project's shared notes, on the GDD tab: one list the whole team writes
+ * into while playing or reviewing - "graphic glitch in the cave", "the jump
+ * feels floaty" - each with a fixed tag. Anyone adds a note and anyone ticks it
+ * off as done (or back); editing or deleting it is for its author or a board
+ * manager, like a GDD document.
+ *
+ * The "is this already written down?" check runs in the browser, against the
+ * list it already has, so it can answer while the person types.
+ */
+const router = Router();
+router.use(requireAuth);
+
+const NOTE_NOT_FOUND = { code: "NOTE_NOT_FOUND", message: "Note not found" };
+const PROJECT_NOT_FOUND = { code: "PROJECT_NOT_FOUND", message: "Project not found" };
+
+const NOTE_SELECT = {
+  id: true,
+  projectId: true,
+  text: true,
+  tag: true,
+  createdById: true,
+  createdByName: true,
+  doneAt: true,
+  doneByName: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+const tag = z.enum(["BUG", "SUGGESTION", "IDEA", "QUESTION"]);
+const text = z.string().trim().min(1, "The note needs some text").max(1000, "The note is too long (1,000 characters at most)");
+
+const createSchema = z.object({ text, tag });
+const updateSchema = z
+  .object({ text: text.optional(), tag: tag.optional(), done: z.boolean().optional() })
+  .refine((value) => value.text !== undefined || value.tag !== undefined || value.done !== undefined, {
+    message: "Nothing to change",
+  });
+
+function parseId(raw: unknown) {
+  const id = Number(raw);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+function validationError(res: Response, error: z.ZodError) {
+  return res.status(400).json({
+    code: "VALIDATION_ERROR",
+    message: error.issues[0]?.message ?? "The note could not be validated",
+  });
+}
+
+async function author(employeeId: number) {
+  return prisma.employee.findUniqueOrThrow({ where: { id: employeeId }, select: { id: true, name: true } });
+}
+
+router.get("/", async (req, res) => {
+  const projectId = parseId(req.query.projectId);
+  if (!projectId) return res.status(404).json(PROJECT_NOT_FOUND);
+
+  const notes = await prisma.projectNote.findMany({
+    where: { projectId },
+    select: NOTE_SELECT,
+    orderBy: { createdAt: "desc" },
+    take: 5000,
+  });
+  res.json(notes);
+});
+
+router.post("/", async (req, res) => {
+  const projectId = parseId(req.body?.projectId);
+  const project = projectId
+    ? await prisma.project.findUnique({ where: { id: projectId }, select: { id: true } })
+    : null;
+  if (!project) return res.status(404).json(PROJECT_NOT_FOUND);
+
+  const parsed = createSchema.safeParse(req.body);
+  if (!parsed.success) return validationError(res, parsed.error);
+
+  const me = await author(req.auth!.employeeId);
+  const note = await prisma.projectNote.create({
+    data: { ...parsed.data, projectId: project.id, createdById: me.id, createdByName: me.name },
+    select: NOTE_SELECT,
+  });
+
+  emitNotesChanged({ projectId: project.id });
+  res.status(201).json(note);
+});
+
+router.patch("/:id", async (req, res) => {
+  const id = parseId(req.params.id);
+  if (!id) return res.status(404).json(NOTE_NOT_FOUND);
+
+  const parsed = updateSchema.safeParse(req.body);
+  if (!parsed.success) return validationError(res, parsed.error);
+
+  const current = await prisma.projectNote.findUnique({
+    where: { id },
+    select: { projectId: true, createdById: true, doneAt: true },
+  });
+  if (!current) return res.status(404).json(NOTE_NOT_FOUND);
+
+  const { done, ...fields } = parsed.data;
+  const editing = fields.text !== undefined || fields.tag !== undefined;
+  if (editing && current.createdById !== req.auth!.employeeId && !canManageTasks(req.auth!.role)) {
+    return res
+      .status(403)
+      .json({ code: "NOTE_EDIT_NOT_ALLOWED", message: "Only the author or a task manager can change this note" });
+  }
+
+  let doneFields = {};
+  // Ticking an already ticked note keeps who did it first.
+  if (done === true && !current.doneAt) {
+    const me = await author(req.auth!.employeeId);
+    doneFields = { doneAt: new Date(), doneById: me.id, doneByName: me.name };
+  } else if (done === false && current.doneAt) {
+    doneFields = { doneAt: null, doneById: null, doneByName: null };
+  }
+
+  const note = await prisma.projectNote.update({
+    where: { id },
+    data: { ...fields, ...doneFields },
+    select: NOTE_SELECT,
+  });
+
+  emitNotesChanged({ projectId: current.projectId });
+  res.json(note);
+});
+
+router.delete("/:id", async (req, res) => {
+  const id = parseId(req.params.id);
+  if (!id) return res.status(404).json(NOTE_NOT_FOUND);
+
+  const note = await prisma.projectNote.findUnique({
+    where: { id },
+    select: { projectId: true, createdById: true },
+  });
+  if (!note) return res.status(404).json(NOTE_NOT_FOUND);
+
+  if (note.createdById !== req.auth!.employeeId && !canManageTasks(req.auth!.role)) {
+    return res
+      .status(403)
+      .json({ code: "NOTE_DELETE_NOT_ALLOWED", message: "Only the author or a task manager can delete this note" });
+  }
+
+  await prisma.projectNote.delete({ where: { id } });
+  emitNotesChanged({ projectId: note.projectId });
+  res.json({ success: true });
+});
+
+export default router;
