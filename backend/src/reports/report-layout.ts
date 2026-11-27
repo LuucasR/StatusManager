@@ -66,6 +66,8 @@ export type ReportChromeOptions = {
   title: string;
   subtitle: string;
   periodLabel: string;
+  /** Small caps label above `periodLabel`. Defaults to "REPORT PERIOD". */
+  periodHeading?: string;
   /** Footer text, to the left of the page number. */
   footerLabel: string;
   /** Title used on page 2 onwards. */
@@ -120,7 +122,7 @@ export function createReportChrome(doc: any, options: ReportChromeOptions): Repo
       chrome.y = 150;
 
       doc.fillColor(REPORT_COLORS.muted).font("Helvetica-Bold").fontSize(7.5);
-      doc.text("REPORT PERIOD", margin, chrome.y, { characterSpacing: 0.8 });
+      doc.text(options.periodHeading ?? "REPORT PERIOD", margin, chrome.y, { characterSpacing: 0.8 });
       doc.fillColor(REPORT_COLORS.ink).font("Helvetica-Bold").fontSize(11);
       doc.text(options.periodLabel, margin, chrome.y + 12, { width: contentWidth - 180 });
       doc.fillColor(REPORT_COLORS.muted).font("Helvetica").fontSize(8);

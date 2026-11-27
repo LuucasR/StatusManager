@@ -34,13 +34,17 @@ export function usePdfPreview() {
 
   useEffect(() => revoke, [revoke]);
 
-  /** Rethrows: the caller decides what to do (401, alert...). */
+  /**
+   * Rethrows: the caller decides what to do (401, alert...). `init` is for a
+   * report built from a body (POST) rather than from the query string.
+   */
   const open = useCallback(
-    async (target: string, name: string) => {
+    async (target: string, name: string, init?: RequestInit) => {
       setLoading(true);
       try {
         const response = await fetch(target, {
-          headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+          ...init,
+          headers: { ...init?.headers, Authorization: `Bearer ${localStorage.getItem("token")}` },
         });
 
         if (!response.ok) {

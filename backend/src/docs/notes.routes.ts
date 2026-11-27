@@ -1,9 +1,11 @@
 import { Router, type Response } from "express";
+import PDFDocument from "pdfkit";
 import { z } from "zod";
 import prisma from "../prisma/client";
 import { requireAuth } from "../auth/auth.middleware";
 import { canManageTasks } from "../auth/roles";
 import { emitNotesChanged } from "../realtime";
+import { NOTE_TAG_META, renderNotesReport } from "../reports/notes-report";
 
 /**
  * A project's shared notes, on the GDD tab: one list the whole team writes
@@ -71,6 +73,72 @@ router.get("/", async (req, res) => {
     take: 5000,
   });
   res.json(notes);
+});
+
+/**
+ * The list as the GDD page shows it, filters applied, as a PDF. The page sends
+ * the ids it is showing rather than the filters, so the PDF is exactly that
+ * list (the text search folds accents in the browser); the filters ride along
+ * only to say on the cover what the list was cut down to.
+ */
+const reportSchema = z.object({
+  ids: z.array(z.number().int().positive()).max(5000),
+  filters: z
+    .object({
+      query: z.string().max(200).optional(),
+      authorIds: z.array(z.number().int().positive()).max(500).optional(),
+      tags: z.array(tag).optional(),
+      status: z.enum(["all", "open", "done"]).optional(),
+    })
+    .optional(),
+});
+
+router.post("/report.pdf", async (req, res) => {
+  const projectId = parseId(req.body?.projectId);
+  const project = projectId
+    ? await prisma.project.findUnique({ where: { id: projectId }, select: { id: true, name: true } })
+    : null;
+  if (!project) return res.status(404).json(PROJECT_NOT_FOUND);
+
+  const parsed = reportSchema.safeParse(req.body);
+  if (!parsed.success) return validationError(res, parsed.error);
+  const { ids, filters = {} } = parsed.data;
+
+  const found = await prisma.projectNote.findMany({
+    where: { projectId: project.id, id: { in: ids } },
+    select: NOTE_SELECT,
+  });
+  const byId = new Map(found.map((note) => [note.id, note]));
+  const rows = ids.flatMap((id) => byId.get(id) ?? []);
+
+  const parts: string[] = [];
+  if (filters.status === "open") parts.push("Open only");
+  if (filters.status === "done") parts.push("Done only");
+  if (filters.tags?.length) parts.push(filters.tags.map((item) => NOTE_TAG_META[item].label).join(", "));
+  if (filters.authorIds?.length) {
+    const authors = await prisma.employee.findMany({
+      where: { id: { in: filters.authorIds } },
+      select: { name: true },
+      orderBy: { name: "asc" },
+    });
+    parts.push(`Written by ${authors.map((item) => item.name).join(", ")}`);
+  }
+  if (filters.query?.trim()) parts.push(`Search "${filters.query.trim()}"`);
+
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader(
+    "Content-Disposition",
+    `inline; filename="team-notes-${new Date().toISOString().slice(0, 10)}.pdf"`
+  );
+
+  const doc = new PDFDocument({ margin: 0, size: "A4" });
+  doc.pipe(res);
+  renderNotesReport(doc, {
+    title: "Team notes",
+    subtitle: project.name,
+    filterLabel: parts.length ? parts.join(" - ") : "All notes",
+    rows,
+  });
 });
 
 router.post("/", async (req, res) => {

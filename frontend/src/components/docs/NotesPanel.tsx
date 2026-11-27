@@ -4,47 +4,45 @@ import {
   Box,
   Button,
   Checkbox,
-  Chip,
   CircularProgress,
-  FormControlLabel,
   IconButton,
   Paper,
   Stack,
-  Switch,
   TextField,
   Tooltip,
   Typography,
 } from "@mui/material";
-import { useCallback, useEffect, useMemo, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import type { AppOutletContext } from "../../layouts/AppLayout";
-import { t, tf, type TranslationKey } from "../../i18n";
+import { t, tf } from "../../i18n";
 import { useOnReconnect, useSocketEvent } from "../../realtime/useSocketEvent";
 import { canManageTasks } from "../roles";
 import { formatCommentDate } from "../tasks/datetime";
+import PdfPreviewDialog from "../pdf/PdfPreviewDialog";
+import { usePdfPreview } from "../pdf/usePdfPreview";
+import NoteFilterBar from "./NoteFilterBar";
+import { NOTE_TAG_COLOR, TagChip, tagLabel } from "./noteTags";
+import { EMPTY_NOTE_FILTERS, filterNotes, noteAuthors, sortNotes, type NoteFilters } from "./noteFilter";
 import { similarNotes } from "./noteSimilarity";
-import { createNote, deleteNote, listNotes, NOTE_TAGS, updateNote, type NoteTag, type ProjectNote } from "./notesApi";
-
-const TAG_COLOR: Record<NoteTag, "error" | "info" | "success" | "warning"> = {
-  BUG: "error",
-  SUGGESTION: "info",
-  IDEA: "success",
-  QUESTION: "warning",
-};
-
-const tagLabel = (tag: NoteTag) => t(`notes.tag.${tag}` as TranslationKey);
-
-/** A tag as a coloured chip; `label` overrides the plain tag name. */
-function TagChip({ tag, ...rest }: { tag: NoteTag } & Omit<ComponentProps<typeof Chip>, "color">) {
-  return <Chip size="small" label={tagLabel(tag)} color={TAG_COLOR[tag]} {...rest} />;
-}
+import {
+  createNote,
+  deleteNote,
+  listNotes,
+  NOTE_TAGS,
+  notesReportRequest,
+  updateNote,
+  type NoteTag,
+  type ProjectNote,
+} from "./notesApi";
 
 /**
  * A project's shared notes, the pinned page of the GDD: bugs seen while
  * playing, suggestions, ideas, questions. Anyone adds and ticks off; the author
  * or a board manager edits or deletes. While somebody types a new note, the
  * ones that look the same show up under it, so the list does not fill with
- * repeats.
+ * repeats. The list is filtered like the task board and laid out as one box
+ * per tag; the PDF is that same filtered list.
  */
 export default function NotesPanel({ projectId }: { projectId: number }) {
   const { me } = useOutletContext<AppOutletContext>();
@@ -55,8 +53,8 @@ export default function NotesPanel({ projectId }: { projectId: number }) {
   const [tag, setTag] = useState<NoteTag>("BUG");
   const [adding, setAdding] = useState(false);
 
-  const [filter, setFilter] = useState<NoteTag | null>(null);
-  const [showDone, setShowDone] = useState(true);
+  const [filters, setFilters] = useState<NoteFilters>(EMPTY_NOTE_FILTERS);
+  const pdf = usePdfPreview();
 
   const [editing, setEditing] = useState<{ id: number; text: string; tag: NoteTag } | null>(null);
 
@@ -78,15 +76,10 @@ export default function NotesPanel({ projectId }: { projectId: number }) {
 
   const similar = useMemo(() => similarNotes(text, notes ?? []), [text, notes]);
 
-  const visible = useMemo(() => {
-    const list = (notes ?? []).filter((note) => (!filter || note.tag === filter) && (showDone || !note.doneAt));
-    // Open ones first, newest first; done ones after, most recently ticked first.
-    return list.sort((a, b) => {
-      if (Boolean(a.doneAt) !== Boolean(b.doneAt)) return a.doneAt ? 1 : -1;
-      const key = (note: ProjectNote) => note.doneAt ?? note.createdAt;
-      return key(b).localeCompare(key(a));
-    });
-  }, [notes, filter, showDone]);
+  const visible = useMemo(() => sortNotes(filterNotes(notes ?? [], filters)), [notes, filters]);
+  const authors = useMemo(() => noteAuthors(notes ?? []), [notes]);
+  /** The boxes on screen: the picked tags, or all of them. */
+  const groups = filters.tags.length ? NOTE_TAGS.filter((item) => filters.tags.includes(item)) : NOTE_TAGS;
 
   const openCount = useMemo(() => {
     const counts = Object.fromEntries(NOTE_TAGS.map((item) => [item, 0])) as Record<NoteTag, number>;
@@ -142,12 +135,119 @@ export default function NotesPanel({ projectId }: { projectId: number }) {
     }
   }
 
+  async function openPdf() {
+    // In box order, so the PDF reads like the page.
+    const ids = groups.flatMap((group) => visible.filter((note) => note.tag === group).map((note) => note.id));
+    const [url, init] = notesReportRequest(projectId, ids, {
+      query: filters.query,
+      authorIds: filters.authors,
+      tags: filters.tags,
+      status: filters.status,
+    });
+    try {
+      await pdf.open(url, t("notes.pdfFilename"), init);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
   if (!notes) {
     return error ? <Alert severity="error">{error}</Alert> : <CircularProgress />;
   }
 
   const canChange = (note: ProjectNote) => Boolean(me && (note.createdById === me.id || canManageTasks(me.role)));
-  const doneCount = notes.filter((note) => note.doneAt).length;
+
+  function renderNote(note: ProjectNote) {
+    if (editing?.id === note.id) {
+      return (
+        <Stack key={note.id} spacing={1} sx={{ py: 1 }}>
+          <TextField
+            value={editing.text}
+            onChange={(event) => setEditing({ ...editing, text: event.target.value })}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                void saveEdit();
+              } else if (event.key === "Escape") setEditing(null);
+            }}
+            multiline
+            maxRows={6}
+            size="small"
+            autoFocus
+            slotProps={{ htmlInput: { maxLength: 1000 } }}
+          />
+          <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 1 }}>
+            {NOTE_TAGS.map((item) => (
+              <TagChip
+                key={item}
+                tag={item}
+                variant={editing.tag === item ? "filled" : "outlined"}
+                onClick={() => setEditing({ ...editing, tag: item })}
+              />
+            ))}
+            <Box sx={{ flex: 1 }} />
+            <IconButton size="small" onClick={() => setEditing(null)} aria-label={t("common.cancel")}>
+              <CloseRounded fontSize="small" />
+            </IconButton>
+            <IconButton
+              size="small"
+              color="primary"
+              onClick={() => void saveEdit()}
+              disabled={!editing.text.trim()}
+              aria-label={t("maps.save")}
+            >
+              <CheckRounded fontSize="small" />
+            </IconButton>
+          </Stack>
+        </Stack>
+      );
+    }
+
+    return (
+      <Stack key={note.id} direction="row" spacing={1} sx={{ alignItems: "flex-start", py: 0.75 }}>
+        <Tooltip title={note.doneAt ? t("notes.markOpen") : t("notes.markDone")}>
+          <Checkbox
+            size="small"
+            color={NOTE_TAG_COLOR[note.tag]}
+            checked={Boolean(note.doneAt)}
+            onChange={() => void toggle(note)}
+            sx={{ mt: -0.5 }}
+          />
+        </Tooltip>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography
+            sx={{
+              overflowWrap: "anywhere",
+              whiteSpace: "pre-wrap",
+              textDecoration: note.doneAt ? "line-through" : "none",
+              color: note.doneAt ? "text.secondary" : "text.primary",
+            }}
+          >
+            {note.text}
+          </Typography>
+          <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.25 }}>
+            {tf("notes.byline", { name: note.createdByName, date: formatCommentDate(note.createdAt) })}
+            {note.doneAt &&
+              ` · ${tf("notes.doneBy", { name: note.doneByName ?? "—", date: formatCommentDate(note.doneAt) })}`}
+          </Typography>
+        </Box>
+        {canChange(note) && (
+          <Stack direction="row" sx={{ flexShrink: 0 }}>
+            <IconButton
+              size="small"
+              onClick={() => setEditing({ id: note.id, text: note.text, tag: note.tag })}
+              aria-label={t("common.edit")}
+            >
+              <EditRounded fontSize="small" />
+            </IconButton>
+            <IconButton size="small" onClick={() => void remove(note)} aria-label={t("common.delete")}>
+              <DeleteOutlineRounded fontSize="small" />
+            </IconButton>
+          </Stack>
+        )}
+      </Stack>
+    );
+  }
 
   return (
     <Box>
@@ -235,129 +335,70 @@ export default function NotesPanel({ projectId }: { projectId: number }) {
         </Stack>
       </Paper>
 
-      {/* Filters */}
-      <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 1, mb: 1 }}>
-        <Chip
-          size="small"
-          label={tf("notes.all", { count: notes.length - doneCount })}
-          variant={filter === null ? "filled" : "outlined"}
-          onClick={() => setFilter(null)}
-        />
-        {NOTE_TAGS.map((item) => (
-          <TagChip
-            key={item}
-            tag={item}
-            label={`${tagLabel(item)} · ${openCount[item]}`}
-            variant={filter === item ? "filled" : "outlined"}
-            onClick={() => setFilter(filter === item ? null : item)}
-          />
-        ))}
-        <Box sx={{ flex: 1 }} />
-        <FormControlLabel
-          control={<Switch size="small" checked={showDone} onChange={(_, value) => setShowDone(value)} />}
-          label={tf("notes.showDone", { count: doneCount })}
-          slotProps={{ typography: { variant: "body2" } }}
-        />
-      </Stack>
+      <NoteFilterBar
+        value={filters}
+        onChange={setFilters}
+        authors={authors}
+        openCount={openCount}
+        shown={visible.length}
+        total={notes.length}
+        pdfLoading={pdf.loading}
+        onPdf={() => void openPdf()}
+      />
 
-      {/* List */}
-      {visible.length === 0 ? (
+      {notes.length === 0 ? (
         <Typography color="text.secondary" sx={{ py: 2 }}>
-          {notes.length === 0 ? t("notes.empty") : t("notes.emptyFiltered")}
+          {t("notes.empty")}
         </Typography>
       ) : (
-        <Stack divider={<Box sx={{ borderTop: 1, borderColor: "divider" }} />}>
-          {visible.map((note) =>
-            editing?.id === note.id ? (
-              <Stack key={note.id} spacing={1} sx={{ py: 1 }}>
-                <TextField
-                  value={editing.text}
-                  onChange={(event) => setEditing({ ...editing, text: event.target.value })}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.shiftKey) {
-                      event.preventDefault();
-                      void saveEdit();
-                    } else if (event.key === "Escape") setEditing(null);
-                  }}
-                  multiline
-                  maxRows={6}
-                  size="small"
-                  autoFocus
-                  slotProps={{ htmlInput: { maxLength: 1000 } }}
-                />
-                <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 1 }}>
-                  {NOTE_TAGS.map((item) => (
-                    <TagChip
-                      key={item}
-                      tag={item}
-                      variant={editing.tag === item ? "filled" : "outlined"}
-                      onClick={() => setEditing({ ...editing, tag: item })}
-                    />
-                  ))}
+        <Box
+          sx={{
+            display: "grid",
+            gap: 2,
+            gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "repeat(2, minmax(0, 1fr))" },
+            alignItems: "start",
+          }}
+        >
+          {groups.map((group) => {
+            const items = visible.filter((note) => note.tag === group);
+            const done = items.filter((note) => note.doneAt).length;
+            const color = `${NOTE_TAG_COLOR[group]}.main`;
+            return (
+              <Paper
+                key={group}
+                variant="outlined"
+                sx={{ borderRadius: "12px", borderTop: 4, borderTopColor: color, overflow: "hidden" }}
+              >
+                <Stack
+                  direction="row"
+                  spacing={1}
+                  sx={{ alignItems: "center", px: 1.5, py: 1, borderBottom: 1, borderColor: "divider" }}
+                >
+                  <Typography sx={{ fontWeight: 800, color }}>{tagLabel(group)}</Typography>
                   <Box sx={{ flex: 1 }} />
-                  <IconButton size="small" onClick={() => setEditing(null)} aria-label={t("common.cancel")}>
-                    <CloseRounded fontSize="small" />
-                  </IconButton>
-                  <IconButton
-                    size="small"
-                    color="primary"
-                    onClick={() => void saveEdit()}
-                    disabled={!editing.text.trim()}
-                    aria-label={t("maps.save")}
-                  >
-                    <CheckRounded fontSize="small" />
-                  </IconButton>
-                </Stack>
-              </Stack>
-            ) : (
-              <Stack key={note.id} direction="row" spacing={1} sx={{ alignItems: "flex-start", py: 0.75 }}>
-                <Tooltip title={note.doneAt ? t("notes.markOpen") : t("notes.markDone")}>
-                  <Checkbox
-                    size="small"
-                    checked={Boolean(note.doneAt)}
-                    onChange={() => void toggle(note)}
-                    sx={{ mt: -0.5 }}
-                  />
-                </Tooltip>
-                <Box sx={{ flex: 1, minWidth: 0 }}>
-                  <Stack direction="row" spacing={1} sx={{ alignItems: "flex-start" }}>
-                    <TagChip tag={note.tag} variant={note.doneAt ? "outlined" : "filled"} sx={{ flexShrink: 0 }} />
-                    <Typography
-                      sx={{
-                        overflowWrap: "anywhere",
-                        whiteSpace: "pre-wrap",
-                        textDecoration: note.doneAt ? "line-through" : "none",
-                        color: note.doneAt ? "text.secondary" : "text.primary",
-                      }}
-                    >
-                      {note.text}
-                    </Typography>
-                  </Stack>
-                  <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.25 }}>
-                    {tf("notes.byline", { name: note.createdByName, date: formatCommentDate(note.createdAt) })}
-                    {note.doneAt &&
-                      ` · ${tf("notes.doneBy", { name: note.doneByName ?? "—", date: formatCommentDate(note.doneAt) })}`}
+                  <Typography variant="caption" color="text.secondary">
+                    {tf("notes.groupCount", { open: items.length - done, done })}
                   </Typography>
-                </Box>
-                {canChange(note) && (
-                  <Stack direction="row" sx={{ flexShrink: 0 }}>
-                    <IconButton
-                      size="small"
-                      onClick={() => setEditing({ id: note.id, text: note.text, tag: note.tag })}
-                      aria-label={t("common.edit")}
-                    >
-                      <EditRounded fontSize="small" />
-                    </IconButton>
-                    <IconButton size="small" onClick={() => void remove(note)} aria-label={t("common.delete")}>
-                      <DeleteOutlineRounded fontSize="small" />
-                    </IconButton>
+                </Stack>
+                {items.length === 0 ? (
+                  <Typography variant="body2" color="text.secondary" sx={{ px: 1.5, py: 2 }}>
+                    {t("notes.emptyFiltered")}
+                  </Typography>
+                ) : (
+                  <Stack
+                    divider={<Box sx={{ borderTop: 1, borderColor: "divider" }} />}
+                    sx={{ px: 1, maxHeight: "60vh", overflowY: "auto" }}
+                  >
+                    {items.map(renderNote)}
                   </Stack>
                 )}
-              </Stack>
-            )
-          )}
-        </Stack>
+              </Paper>
+            );
+          })}
+        </Box>
       )}
+
+      <PdfPreviewDialog url={pdf.url} title={t("notes.title")} onClose={pdf.close} onDownload={pdf.download} />
     </Box>
   );
 }
