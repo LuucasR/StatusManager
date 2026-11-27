@@ -1,10 +1,11 @@
-import type { NoteTag } from "@prisma/client";
+import type { NoteDepartment, NoteTag } from "@prisma/client";
 import { PAGE, REPORT_COLORS, createReportChrome, formatDate } from "./report-layout";
 
 export type ReportNote = {
   id: number;
   text: string;
   tag: NoteTag;
+  department: NoteDepartment | null;
   createdByName: string;
   createdAt: Date;
   doneAt: Date | null;
@@ -27,6 +28,39 @@ export const NOTE_TAG_META: Record<NoteTag, { label: string; color: string; pale
   SUGGESTION: { label: "Suggestions", color: "#0277BD", pale: "#E6F2FA" },
   IDEA: { label: "Ideas", color: "#2E7D32", pale: "#EAF5EA" },
   QUESTION: { label: "Questions", color: "#B26A00", pale: "#FFF4E0" },
+};
+
+/** In the order the page offers them. */
+export const NOTE_DEPARTMENTS = [
+  "PROGRAMMING",
+  "GAME_DESIGN",
+  "LEVEL_DESIGN",
+  "ART",
+  "MODELING",
+  "ANIMATION",
+  "VFX",
+  "UI_UX",
+  "AUDIO",
+  "NARRATIVE",
+  "QA",
+  "PRODUCTION",
+  "MARKETING",
+] as const satisfies readonly NoteDepartment[];
+
+export const DEPARTMENT_LABEL: Record<NoteDepartment, string> = {
+  PROGRAMMING: "Programming",
+  GAME_DESIGN: "Game design",
+  LEVEL_DESIGN: "Level design",
+  ART: "Art",
+  MODELING: "3D modeling",
+  ANIMATION: "Animation",
+  VFX: "VFX",
+  UI_UX: "UI / UX",
+  AUDIO: "Audio",
+  NARRATIVE: "Narrative",
+  QA: "QA",
+  PRODUCTION: "Production",
+  MARKETING: "Marketing",
 };
 
 const TAG_ORDER: NoteTag[] = ["BUG", "SUGGESTION", "IDEA", "QUESTION"];
@@ -118,8 +152,19 @@ export function renderNotesReport(doc: any, options: NotesReportOptions) {
 
       let byline = `${row.createdByName} · ${formatDate(row.createdAt)}`;
       if (row.doneAt) byline += `   ·   done by ${row.doneByName ?? "-"} · ${formatDate(row.doneAt)}`;
-      doc.fillColor(COLORS.muted).font("Helvetica").fontSize(7);
-      doc.text(byline, textX, chrome.y + textHeight + 5, { width: textWidth });
+      const bylineY = chrome.y + textHeight + 5;
+      if (row.department) {
+        doc.fillColor(meta.color).font("Helvetica-Bold").fontSize(7);
+        doc.text(`${DEPARTMENT_LABEL[row.department].toUpperCase()}   `, textX, bylineY, {
+          width: textWidth,
+          continued: true,
+          characterSpacing: 0.4,
+        });
+        doc.fillColor(COLORS.muted).font("Helvetica").text(byline, { characterSpacing: 0 });
+      } else {
+        doc.fillColor(COLORS.muted).font("Helvetica").fontSize(7);
+        doc.text(byline, textX, bylineY, { width: textWidth });
+      }
 
       chrome.y += rowHeight;
       doc

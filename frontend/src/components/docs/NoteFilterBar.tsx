@@ -16,8 +16,8 @@ import {
 } from "@mui/material";
 import { t, tf, type TranslationKey } from "../../i18n";
 import { EMPTY_NOTE_FILTERS, hasNoteFilters, type NoteFilters } from "./noteFilter";
-import { NOTE_TAGS, type NoteTag } from "./notesApi";
-import { TagChip, tagLabel } from "./noteTags";
+import { NOTE_DEPARTMENTS, NOTE_TAGS, type NoteDepartment, type NoteTag } from "./notesApi";
+import { departmentLabel, TagChip, tagLabel } from "./noteTags";
 
 type Props = {
   value: NoteFilters;
@@ -56,7 +56,36 @@ export default function NoteFilterBar({ value, onChange, authors, openCount, sho
             },
           }}
         />
-        <FormControl size="small" sx={{ minWidth: { sm: 240 }, maxWidth: { sm: 340 } }}>
+        <FormControl size="small" sx={{ minWidth: { sm: 220 }, maxWidth: { sm: 320 } }}>
+          <InputLabel>{t("notes.filter.department")}</InputLabel>
+          <Select<string[]>
+            multiple
+            value={value.departments}
+            label={t("notes.filter.department")}
+            onChange={(event) => {
+              const raw = event.target.value;
+              const next = typeof raw === "string" ? raw.split(",") : raw;
+              set({ departments: next as NoteFilters["departments"] });
+            }}
+            renderValue={(keys) =>
+              keys
+                .map((key) => (key === "NONE" ? t("notes.noDepartment") : departmentLabel(key as NoteDepartment)))
+                .join(", ")
+            }
+          >
+            <MenuItem value="NONE">
+              <Checkbox size="small" checked={value.departments.includes("NONE")} />
+              <ListItemText primary={t("notes.noDepartment")} />
+            </MenuItem>
+            {NOTE_DEPARTMENTS.map((item) => (
+              <MenuItem key={item} value={item}>
+                <Checkbox size="small" checked={value.departments.includes(item)} />
+                <ListItemText primary={departmentLabel(item)} />
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+        <FormControl size="small" sx={{ minWidth: { sm: 220 }, maxWidth: { sm: 320 } }}>
           <InputLabel>{t("notes.filter.author")}</InputLabel>
           <Select<string[]>
             multiple

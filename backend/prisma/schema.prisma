@@ -907,6 +907,23 @@ enum NoteTag {
   QUESTION
 }
 
+/// The studio department a shared note concerns: its sub-category, under the tag.
+enum NoteDepartment {
+  PROGRAMMING
+  GAME_DESIGN
+  LEVEL_DESIGN
+  ART
+  MODELING
+  ANIMATION
+  VFX
+  UI_UX
+  AUDIO
+  NARRATIVE
+  QA
+  PRODUCTION
+  MARKETING
+}
+
 /// One line of a project's shared notes (the "Team notes" page of the GDD): a
 /// bug somebody saw while playing, a suggestion, an idea... Anyone adds one and
 /// anyone ticks it off as done; the author or a board manager edits or deletes
@@ -917,6 +934,8 @@ model ProjectNote {
   project       Project   @relation(fields: [projectId], references: [id], onDelete: Restrict)
   text          String
   tag           NoteTag
+  /// Optional sub-category; null = not said.
+  department    NoteDepartment?
   createdById   Int?
   createdBy     Employee? @relation("ProjectNoteCreator", fields: [createdById], references: [id], onDelete: SetNull)
   createdByName String

@@ -4,6 +4,7 @@ import {
   Box,
   Button,
   Checkbox,
+  Chip,
   CircularProgress,
   IconButton,
   Paper,
@@ -22,7 +23,7 @@ import { formatCommentDate } from "../tasks/datetime";
 import PdfPreviewDialog from "../pdf/PdfPreviewDialog";
 import { usePdfPreview } from "../pdf/usePdfPreview";
 import NoteFilterBar from "./NoteFilterBar";
-import { NOTE_TAG_COLOR, TagChip, tagLabel } from "./noteTags";
+import { DepartmentSelect, departmentLabel, NOTE_TAG_COLOR, TagChip, tagLabel } from "./noteTags";
 import { EMPTY_NOTE_FILTERS, filterNotes, noteAuthors, sortNotes, type NoteFilters } from "./noteFilter";
 import { similarNotes } from "./noteSimilarity";
 import {
@@ -32,6 +33,7 @@ import {
   NOTE_TAGS,
   notesReportRequest,
   updateNote,
+  type NoteDepartment,
   type NoteTag,
   type ProjectNote,
 } from "./notesApi";
@@ -51,12 +53,20 @@ export default function NotesPanel({ projectId }: { projectId: number }) {
 
   const [text, setText] = useState("");
   const [tag, setTag] = useState<NoteTag>("BUG");
+  // Kept after adding, like the tag: somebody going through a level writes
+  // several notes for the same department in a row.
+  const [department, setDepartment] = useState<NoteDepartment | null>(null);
   const [adding, setAdding] = useState(false);
 
   const [filters, setFilters] = useState<NoteFilters>(EMPTY_NOTE_FILTERS);
   const pdf = usePdfPreview();
 
-  const [editing, setEditing] = useState<{ id: number; text: string; tag: NoteTag } | null>(null);
+  const [editing, setEditing] = useState<{
+    id: number;
+    text: string;
+    tag: NoteTag;
+    department: NoteDepartment | null;
+  } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -97,7 +107,7 @@ export default function NotesPanel({ projectId }: { projectId: number }) {
     setAdding(true);
     setError("");
     try {
-      const saved = await createNote(projectId, { text: text.trim(), tag });
+      const saved = await createNote(projectId, { text: text.trim(), tag, department });
       setNotes((list) => [saved, ...(list ?? []).filter((note) => note.id !== saved.id)]);
       setText("");
     } catch (err) {
@@ -118,7 +128,11 @@ export default function NotesPanel({ projectId }: { projectId: number }) {
   async function saveEdit() {
     if (!editing || !editing.text.trim()) return;
     try {
-      replace(await updateNote(editing.id, { text: editing.text.trim(), tag: editing.tag }));
+      replace(await updateNote(editing.id, {
+          text: editing.text.trim(),
+          tag: editing.tag,
+          department: editing.department,
+        }));
       setEditing(null);
     } catch (err) {
       setError((err as Error).message);
@@ -142,6 +156,7 @@ export default function NotesPanel({ projectId }: { projectId: number }) {
       query: filters.query,
       authorIds: filters.authors,
       tags: filters.tags,
+      departments: filters.departments,
       status: filters.status,
     });
     try {
@@ -185,6 +200,7 @@ export default function NotesPanel({ projectId }: { projectId: number }) {
                 onClick={() => setEditing({ ...editing, tag: item })}
               />
             ))}
+            <DepartmentSelect value={editing.department} onChange={(next) => setEditing({ ...editing, department: next })} />
             <Box sx={{ flex: 1 }} />
             <IconButton size="small" onClick={() => setEditing(null)} aria-label={t("common.cancel")}>
               <CloseRounded fontSize="small" />
@@ -226,6 +242,15 @@ export default function NotesPanel({ projectId }: { projectId: number }) {
             {note.text}
           </Typography>
           <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.25 }}>
+            {note.department && (
+              <Chip
+                size="small"
+                variant="outlined"
+                color={NOTE_TAG_COLOR[note.tag]}
+                label={departmentLabel(note.department)}
+                sx={{ height: 18, fontSize: 11, fontWeight: 700, mr: 0.75, verticalAlign: "middle" }}
+              />
+            )}
             {tf("notes.byline", { name: note.createdByName, date: formatCommentDate(note.createdAt) })}
             {note.doneAt &&
               ` · ${tf("notes.doneBy", { name: note.doneByName ?? "—", date: formatCommentDate(note.doneAt) })}`}
@@ -235,7 +260,7 @@ export default function NotesPanel({ projectId }: { projectId: number }) {
           <Stack direction="row" sx={{ flexShrink: 0 }}>
             <IconButton
               size="small"
-              onClick={() => setEditing({ id: note.id, text: note.text, tag: note.tag })}
+              onClick={() => setEditing({ id: note.id, text: note.text, tag: note.tag, department: note.department })}
               aria-label={t("common.edit")}
             >
               <EditRounded fontSize="small" />
@@ -292,6 +317,7 @@ export default function NotesPanel({ projectId }: { projectId: number }) {
                 onClick={() => setTag(item)}
               />
             ))}
+            <DepartmentSelect value={department} onChange={setDepartment} />
             <Box sx={{ flex: 1 }} />
             <Button variant="contained" onClick={() => void add()} disabled={adding || !text.trim()}>
               {adding ? t("common.saving") : t("notes.add")}

@@ -5,7 +5,7 @@ import prisma from "../prisma/client";
 import { requireAuth } from "../auth/auth.middleware";
 import { canManageTasks } from "../auth/roles";
 import { emitNotesChanged } from "../realtime";
-import { NOTE_TAG_META, renderNotesReport } from "../reports/notes-report";
+import { DEPARTMENT_LABEL, NOTE_DEPARTMENTS, NOTE_TAG_META, renderNotesReport } from "../reports/notes-report";
 
 /**
  * A project's shared notes, on the GDD tab: one list the whole team writes
@@ -28,6 +28,7 @@ const NOTE_SELECT = {
   projectId: true,
   text: true,
   tag: true,
+  department: true,
   createdById: true,
   createdByName: true,
   doneAt: true,
@@ -37,12 +38,18 @@ const NOTE_SELECT = {
 } as const;
 
 const tag = z.enum(["BUG", "SUGGESTION", "IDEA", "QUESTION"]);
+const department = z.enum(NOTE_DEPARTMENTS).nullable();
 const text = z.string().trim().min(1, "The note needs some text").max(1000, "The note is too long (1,000 characters at most)");
 
-const createSchema = z.object({ text, tag });
+const createSchema = z.object({ text, tag, department: department.optional() });
 const updateSchema = z
-  .object({ text: text.optional(), tag: tag.optional(), done: z.boolean().optional() })
-  .refine((value) => value.text !== undefined || value.tag !== undefined || value.done !== undefined, {
+  .object({
+    text: text.optional(),
+    tag: tag.optional(),
+    department: department.optional(),
+    done: z.boolean().optional(),
+  })
+  .refine((value) => Object.values(value).some((field) => field !== undefined), {
     message: "Nothing to change",
   });
 
@@ -88,6 +95,7 @@ const reportSchema = z.object({
       query: z.string().max(200).optional(),
       authorIds: z.array(z.number().int().positive()).max(500).optional(),
       tags: z.array(tag).optional(),
+      departments: z.array(z.enum([...NOTE_DEPARTMENTS, "NONE"])).optional(),
       status: z.enum(["all", "open", "done"]).optional(),
     })
     .optional(),
@@ -115,6 +123,9 @@ router.post("/report.pdf", async (req, res) => {
   if (filters.status === "open") parts.push("Open only");
   if (filters.status === "done") parts.push("Done only");
   if (filters.tags?.length) parts.push(filters.tags.map((item) => NOTE_TAG_META[item].label).join(", "));
+  if (filters.departments?.length) {
+    parts.push(filters.departments.map((item) => (item === "NONE" ? "No department" : DEPARTMENT_LABEL[item])).join(", "));
+  }
   if (filters.authorIds?.length) {
     const authors = await prisma.employee.findMany({
       where: { id: { in: filters.authorIds } },
@@ -175,7 +186,7 @@ router.patch("/:id", async (req, res) => {
   if (!current) return res.status(404).json(NOTE_NOT_FOUND);
 
   const { done, ...fields } = parsed.data;
-  const editing = fields.text !== undefined || fields.tag !== undefined;
+  const editing = Object.values(fields).some((field) => field !== undefined);
   if (editing && current.createdById !== req.auth!.employeeId && !canManageTasks(req.auth!.role)) {
     return res
       .status(403)
