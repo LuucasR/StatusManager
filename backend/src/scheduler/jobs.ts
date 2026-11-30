@@ -1,4 +1,4 @@
-import { ActivityStatus, Prisma, TaskState } from "@prisma/client";
+import { ActivityStatus, Prisma, TaskState, WorkMode } from "@prisma/client";
 import prisma from "../prisma/client";
 import { closeProgress, openProgress } from "../tasks/task-timing";
 import {
@@ -6,11 +6,12 @@ import {
   hasPendingConfirmation,
   sendConfirmationRequest,
 } from "../realtime";
-import { handleMissedConfirmation } from "../activities/activity-confirmation";
+import { endFreelanceSession, handleMissedConfirmation } from "../activities/activity-confirmation";
 import { logger } from "../logger";
 import {
   activityCheckAction,
   isOffHours,
+  sessionCheckAction,
   type ResolvedDay,
   type WorkdayConfig,
   type ZonedNow,
@@ -54,12 +55,15 @@ async function disconnectQuietly(employeeId: number) {
  *
  * Nothing is paused here. Pausing is a consequence of not answering, and lives
  * in handleMissedConfirmation, next to the disconnect it belongs to.
+ *
+ * Only FIXED employees: out of hours is when a freelancer works, so asking
+ * them every interval was the problem. runSessionCheck covers them instead.
  */
 export async function runActivityCheck(config: WorkdayConfig, day: ResolvedDay, now: ZonedNow) {
   if (!isOffHours(day, config, now.minutes)) return;
 
   const working = await prisma.employee.findMany({
-    where: { active: true, currentStatus: ActivityStatus.WORKING },
+    where: { active: true, currentStatus: ActivityStatus.WORKING, workMode: WorkMode.FIXED },
     select: { id: true, lastPromptedAt: true, lastConfirmedAt: true, missedChecks: true },
   });
 
@@ -121,6 +125,82 @@ export async function runActivityCheck(config: WorkdayConfig, day: ResolvedDay, 
 
   if (prompted > 0 || missed > 0 || disconnected > 0) {
     logger.info({ prompted, missed, autoDisconnected: disconnected }, "activity check finished");
+  }
+}
+
+/** A quiet close, isolated like disconnectQuietly. */
+async function endSessionQuietly(employeeId: number, endAt: Date) {
+  try {
+    return (await endFreelanceSession(employeeId, endAt)) !== null;
+  } catch (error) {
+    logger.error({ err: error, employeeId }, "could not end the freelance session");
+    return false;
+  }
+}
+
+/**
+ * The freelancers' check: one question when a declared session runs out.
+ *
+ * Runs on every tick at any hour, whatever the calendar says and even with the
+ * workday automation switched off: the end is one the freelancer chose, not
+ * the team's hours. A session declared with no end is never asked about.
+ *
+ * Same delivery rules as runActivityCheck: an unreachable phone gets one grace
+ * interval before the session is closed. Unanswered, the session is closed at
+ * the end they declared (endFreelanceSession), with nobody notified.
+ */
+export async function runSessionCheck(config: WorkdayConfig) {
+  const working = await prisma.employee.findMany({
+    where: {
+      active: true,
+      currentStatus: ActivityStatus.WORKING,
+      workMode: WorkMode.FREELANCE,
+      sessionEndsAt: { not: null },
+    },
+    select: {
+      id: true,
+      sessionEndsAt: true,
+      lastPromptedAt: true,
+      lastConfirmedAt: true,
+      missedChecks: true,
+    },
+  });
+
+  const at = new Date();
+  let prompted = 0;
+  let closed = 0;
+
+  for (const employee of working) {
+    const { id, sessionEndsAt, missedChecks } = employee;
+    const action = sessionCheckAction(employee, config, at, hasPendingConfirmation(id));
+
+    if (action === "close") {
+      if (await endSessionQuietly(id, sessionEndsAt!)) closed += 1;
+      continue;
+    }
+    if (action !== "prompt") continue;
+
+    if (!sendConfirmationRequest(id, config.confirmationTimeoutSeconds * 1000, "sessionEnd")) {
+      if (missedChecks > 0) {
+        if (await endSessionQuietly(id, sessionEndsAt!)) closed += 1;
+        continue;
+      }
+      await prisma.employee.update({
+        where: { id },
+        data: { lastPromptedAt: at, missedChecks: { increment: 1 } },
+      });
+      continue;
+    }
+
+    await prisma.employee.update({
+      where: { id },
+      data: { lastPromptedAt: at, missedChecks: 0 },
+    });
+    prompted += 1;
+  }
+
+  if (prompted > 0 || closed > 0) {
+    logger.info({ prompted, sessionsClosed: closed }, "session check finished");
   }
 }
 

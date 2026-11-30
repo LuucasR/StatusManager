@@ -19,6 +19,18 @@ enum Role {
   TASK_MANAGER
 }
 
+/// How someone works, independent of what they may do (Role).
+///
+/// FIXED follows the team's working hours: the out-of-hours activity check,
+/// attendance and late warnings, and hours counted inside the calendar only.
+/// FREELANCE works whenever they like: no recurring check, no attendance, and
+/// every Working minute counts. They may declare how long a session will last,
+/// and are asked once when it ends.
+enum WorkMode {
+  FIXED
+  FREELANCE
+}
+
 enum ActivityStatus {
   AVAILABLE
   WORKING
@@ -163,6 +175,12 @@ model Employee {
   /// their own status, or simply being reachable when the check runs.
   missedChecks           Int                     @default(0)
   role                   Role                    @default(EMPLOYEE)
+  workMode               WorkMode                @default(FIXED)
+  /// Freelancers only: when the current Working session was declared to end.
+  /// Null means open-ended (never asked). Set when switching to Working with a
+  /// planned duration, moved forward by "keep working", cleared by any other
+  /// status. The session check asks once, at this instant.
+  sessionEndsAt          DateTime?
   currentStatus          ActivityStatus          @default(OFFLINE)
   statusSince            DateTime                @default(now())
   active                 Boolean                 @default(true)

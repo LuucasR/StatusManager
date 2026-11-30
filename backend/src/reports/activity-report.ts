@@ -1,9 +1,9 @@
-import type { ActivityStatus } from "@prisma/client";
+import type { ActivityStatus, WorkMode } from "@prisma/client";
 import { LOCALE } from "../locale";
 import { STATUS_META } from "../activities/activity-status";
 import { segmentMs, workedByDay, workedByTask, workedMs } from "../activities/activity-summary";
 import type { SegmentItem } from "../activities/activity-summary";
-import type { WorkCalendar } from "../workday/work-calendar";
+import { calendarFor, type WorkCalendar } from "../workday/work-calendar";
 import {
   PAGE,
   REPORT_COLORS,
@@ -27,6 +27,8 @@ export type ReportActivity = {
   employee: {
     employeeNumber: number;
     name: string;
+    /** FREELANCE time is not clipped to the working hours. Absent = FIXED. */
+    workMode?: WorkMode | null;
   };
 };
 
@@ -52,7 +54,7 @@ type ReportOptions = {
   to?: Date;
   /** Timezone the per-day split is computed in. */
   timeZone: string;
-  /** Working hours: only the part of each segment inside them is counted. */
+  /** Working hours: only the part of each segment inside them is counted (freelancers excepted). */
   calendar: WorkCalendar;
   generatedAt?: Date;
 };
@@ -78,7 +80,10 @@ export function renderActivityReport(doc: any, options: ReportOptions) {
   const { from, to, timeZone, calendar } = options;
   // Open segments are counted up to generation time, clipped to the range and
   // to the working hours.
-  const durationMs = (row: ReportActivity) => segmentMs(row, from, to, generatedAt, calendar);
+  // Per person: a freelancer's time is not clipped to the team's hours.
+  const calendarOf = (employee: ReportActivity["employee"]) => calendarFor(employee.workMode, calendar);
+  const durationMs = (row: ReportActivity) =>
+    segmentMs(row, from, to, generatedAt, calendarOf(row.employee));
 
   const employees = new Map<number, { employee: ReportActivity["employee"]; rows: ReportActivity[] }>();
   for (const row of options.rows) {
@@ -87,7 +92,11 @@ export function renderActivityReport(doc: any, options: ReportOptions) {
     employees.set(row.employee.employeeNumber, entry);
   }
   const totalDuration = options.rows.reduce((total, row) => total + durationMs(row), 0);
-  const totalWorked = workedMs(options.rows, from, to, generatedAt, calendar);
+  const totalWorked = [...employees.values()].reduce(
+    (total, { employee, rows }) => total + workedMs(rows, from, to, generatedAt, calendarOf(employee)),
+    0
+  );
+  const hasFreelancers = [...employees.values()].some(({ employee }) => employee.workMode === "FREELANCE");
 
   const chrome = createReportChrome(doc, {
     title: options.title,
@@ -152,25 +161,27 @@ export function renderActivityReport(doc: any, options: ReportOptions) {
 
   chrome.drawSectionTitle(
     "Hours worked",
-    "Only time spent in the Working status inside the working hours counts, split by day and by the task declared while working. Breaks, lunch, meetings and away time are logged but not counted as worked."
+    "Only time spent in the Working status inside the working hours counts, split by day and by the task declared while working. Breaks, lunch, meetings and away time are logged but not counted as worked." +
+      (hasFreelancers ? " Freelancers have no working hours: every minute they spent Working counts." : "")
   );
   drawWorkedHeader();
   if (options.rows.length === 0) {
     chrome.drawEmptyState("No activity recorded for the selected period.");
   }
   for (const { employee, rows } of [...employees.values()].sort((a, b) => a.employee.name.localeCompare(b.employee.name))) {
+    const own = calendarOf(employee);
     drawWorkedRow(
-      `${truncate(employee.name, 40)}  #${employee.employeeNumber}`,
-      workedMs(rows, from, to, generatedAt, calendar),
+      `${truncate(employee.name, 40)}  #${employee.employeeNumber}${employee.workMode === "FREELANCE" ? "  (freelance)" : ""}`,
+      workedMs(rows, from, to, generatedAt, own),
       true
     );
-    const days = workedByDay(rows, from, to, timeZone, generatedAt, calendar);
+    const days = workedByDay(rows, from, to, timeZone, generatedAt, own);
     if (days.length > 0) {
       drawWorkedGroup("BY DAY");
       for (const { day, ms } of days) drawWorkedRow(formatDay(day), ms, false);
     }
     // What those hours were spent on: the task declared while Working.
-    const tasks = workedByTask(rows, from, to, generatedAt, calendar);
+    const tasks = workedByTask(rows, from, to, generatedAt, own);
     if (tasks.length > 0) {
       drawWorkedGroup("BY TASK");
       for (const task of tasks) {
@@ -197,7 +208,7 @@ export function renderActivityReport(doc: any, options: ReportOptions) {
 
   chrome.drawSectionTitle(
     "Activity detail",
-    "Durations only count the working hours: a status left open overnight or over a weekend adds nothing for those hours. Open statuses are counted up to the moment the report was generated, clipped to the report period. Disconnected periods are not included."
+    "Durations only count the working hours (freelancers excepted): a status left open overnight or over a weekend adds nothing for those hours. Open statuses are counted up to the moment the report was generated, clipped to the report period. Disconnected periods are not included."
   );
   drawTableHeader();
 

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   activityCheckAction,
+  sessionCheckAction,
   checkDue,
   checkExpired,
   closeMinutes,
@@ -351,5 +352,60 @@ describe("activityCheckAction", () => {
     assert.equal(activityCheckAction(state, config, now, false), "skip");
     const due = { ...state, lastPromptedAt: minutesAgo(30) };
     assert.equal(activityCheckAction(due, config, now, false), "prompt");
+  });
+});
+
+describe("sessionCheckAction", () => {
+  const rules = { confirmationTimeoutSeconds: 120, recheckIntervalMinutes: 30 };
+  const start = new Date("2026-11-30T02:00:00Z");
+  const end = new Date("2026-11-30T04:00:00Z");
+  const minutes = (n: number) => new Date(end.getTime() + n * 60_000);
+  // Switching to Working stamps both timestamps with the same instant.
+  const fresh = { sessionEndsAt: end, lastPromptedAt: start, lastConfirmedAt: start, missedChecks: 0 };
+
+  it("never asks an open-ended session, however long it runs", () => {
+    const state = { ...fresh, sessionEndsAt: null };
+    assert.equal(sessionCheckAction(state, rules, minutes(60 * 24), false), "skip");
+  });
+
+  it("does not ask before the declared end", () => {
+    assert.equal(sessionCheckAction(fresh, rules, minutes(-1), false), "skip");
+  });
+
+  it("asks once the declared end has passed", () => {
+    assert.equal(sessionCheckAction(fresh, rules, end, false), "prompt");
+  });
+
+  it("waits inside the answer window, then closes", () => {
+    const asked = { ...fresh, lastPromptedAt: minutes(0) };
+    assert.equal(sessionCheckAction(asked, rules, minutes(1), false), "wait");
+    assert.equal(sessionCheckAction(asked, rules, minutes(3), false), "close");
+  });
+
+  it("leaves an expired question to a live timer that is still going to resolve it", () => {
+    const asked = { ...fresh, lastPromptedAt: minutes(0) };
+    assert.equal(sessionCheckAction(asked, rules, minutes(3), true), "wait");
+  });
+
+  it("is quiet again once answered", () => {
+    const answered = { ...fresh, lastPromptedAt: minutes(0), lastConfirmedAt: minutes(1) };
+    assert.equal(sessionCheckAction(answered, rules, minutes(90), false), "skip");
+  });
+
+  it("asks about a later end after keeping on", () => {
+    const extended = {
+      sessionEndsAt: minutes(61),
+      lastPromptedAt: minutes(0),
+      lastConfirmedAt: minutes(1),
+      missedChecks: 0,
+    };
+    assert.equal(sessionCheckAction(extended, rules, minutes(30), false), "skip");
+    assert.equal(sessionCheckAction(extended, rules, minutes(61), false), "prompt");
+  });
+
+  it("gives an unreachable freelancer one grace interval before trying again", () => {
+    const missed = { ...fresh, lastPromptedAt: minutes(0), missedChecks: 1 };
+    assert.equal(sessionCheckAction(missed, rules, minutes(10), false), "skip");
+    assert.equal(sessionCheckAction(missed, rules, minutes(30), false), "prompt");
   });
 });

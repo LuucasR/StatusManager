@@ -1,4 +1,4 @@
-import type { ActivityStatus, TaskState } from "@prisma/client";
+import type { ActivityStatus, TaskState, WorkMode } from "@prisma/client";
 import { addDays, zonedMidnight } from "../patch-notes/patch-week";
 import { zonedNow } from "../scheduler/workday";
 import type { WorkCalendar } from "../workday/work-calendar";
@@ -355,7 +355,8 @@ export function summarize(
 /** Minimum shape teamTaskTimes needs. Prisma-free, like SummaryRow. */
 export type TeamTimeRow = {
   employeeId: number;
-  employee: { name: string };
+  /** A FREELANCE row is measured without the calendar: they have no working hours. */
+  employee: { name: string; workMode?: WorkMode | null };
   startedAt: Date;
   endedAt: Date | null;
   taskId: number | null;
@@ -392,7 +393,7 @@ export function teamTaskTimes(
 
   for (const row of rows) {
     if (row.taskId == null && !row.taskTitle) continue;
-    const ms = segmentMs(row, from, to, now, calendar);
+    const ms = segmentMs(row, from, to, now, row.employee.workMode === "FREELANCE" ? undefined : calendar);
     if (ms <= 0) continue;
 
     const key = row.taskId != null ? `id:${row.taskId}` : `title:${row.taskTitle}`;

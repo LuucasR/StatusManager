@@ -338,8 +338,8 @@ export const en = {
   "account.nameRequired": "Enter the full name",
   "account.emailRequired": "Enter an email",
   "account.passwordTooShort": "The password needs at least 8 characters",
-  "role.changeTitle": "Change role",
-  "role.save": "Save role",
+  "role.changeTitle": "Role and work mode",
+  "role.save": "Save",
 
   // --- Task report dialog and tasks page
   "taskReport.title": "Task report",
@@ -1157,6 +1157,55 @@ export const en = {
   "error.NOT_DEACTIVATED": "That account is not deactivated",
   "error.SELF_DEACTIVATE": "You cannot deactivate your own account",
   "error.LAST_ADMIN_DEACTIVATE": "You cannot deactivate the last active administrator",
+  // --- Work mode (fixed hours or freelance) and freelance sessions
+  "workMode.label": "Work mode",
+  "workMode.FIXED": "Fixed hours",
+  "workMode.FREELANCE": "Freelance",
+  "workMode.FIXED.help":
+    "Follows the team's working hours: asked whether they are still working out of hours, attendance and late warnings, hours counted inside the schedule.",
+  "workMode.FREELANCE.help":
+    "Works whenever they like: never asked on a schedule, no attendance or late warnings, and every Working minute counts. They can say how long a session will last and are asked once when it ends.",
+  "workMode.changed": "{name} now works as: {mode}.",
+  "freelance.plannedLabel": "How long will you work?",
+  "freelance.plannedOpen": "No set end",
+  "freelance.plannedHelp":
+    "You'll be asked once when it ends. With no set end, you won't be asked at all.",
+  "freelance.sessionUntil": "Session until {time}",
+  "freelance.openSession": "Session with no set end",
+  "freelance.endSession": "End session",
+  "freelance.sessionEndTitle": "Your session is over",
+  "freelance.sessionEndBody": "The session you planned has ended. Are you still working?",
+  "freelance.keepOnFor": "Keep working for",
+  "freelance.keepOn": "Keep working",
+  "freelance.sessionEndHint":
+    "If you don't answer, the session closes at the time you planned. Nobody is notified.",
+  "freelance.sessionEnded": "Session ended. Good work!",
+  "freelance.sessionEndedDetail": "Work session ended",
+  "freelance.noAttendance":
+    "As a freelancer you have no working hours, so no arrivals are recorded and there are no late warnings.",
+  "nav.freelance": "Freelancers",
+  "freelanceHours.eyebrow": "FREELANCERS",
+  "freelanceHours.title": "Hours worked",
+  "freelanceHours.tagline":
+    "Every minute in Working counts, at any hour. Use it to check deliveries and pay.",
+  "freelanceHours.empty": "There are no freelancers. Set an account's work mode to Freelance in Accounts.",
+  "freelanceHours.noHours": "No hours in this period.",
+  "freelanceHours.worked": "Hours worked",
+  "freelanceHours.sessions": "Sessions",
+  "freelanceHours.byDay": "By day",
+  "freelanceHours.byTask": "By task",
+  "freelanceHours.noTask": "No task declared",
+  "freelanceHours.deletedTask": "(deleted)",
+  "freelanceHours.workingNow": "Working now",
+  "freelanceHours.longSessions":
+    "{count} session(s) longer than 12 h. It may have been left open: check it before paying.",
+  "freelanceHours.viewPdf": "View PDF",
+  "freelanceHours.viewAllPdf": "PDF of all freelancers",
+  "freelanceHours.pdfFilename": "freelance-hours.pdf",
+  "error.INVALID_SESSION_LENGTH": "Invalid session length",
+  "error.NOT_WORKING": "You are not working right now",
+  "error.INVALID_WORK_MODE": "Invalid work mode",
+  "error.FREELANCE_NO_ATTENDANCE": "Freelancers have no working hours, so no arrival is recorded for them",
 } as const;
 
 export type TranslationKey = keyof typeof en;
@@ -1472,8 +1521,8 @@ const es: Record<TranslationKey, string> = {
   "account.nameRequired": "Ingresá el nombre completo",
   "account.emailRequired": "Ingresá un email",
   "account.passwordTooShort": "La contraseña necesita al menos 8 caracteres",
-  "role.changeTitle": "Cambiar rol",
-  "role.save": "Guardar rol",
+  "role.changeTitle": "Rol y modalidad",
+  "role.save": "Guardar",
 
   "taskReport.title": "Reporte de tareas",
   "taskReport.note":
@@ -2272,6 +2321,54 @@ const es: Record<TranslationKey, string> = {
   "error.NOT_DEACTIVATED": "Esa cuenta no está dada de baja",
   "error.SELF_DEACTIVATE": "No podés dar de baja tu propia cuenta",
   "error.LAST_ADMIN_DEACTIVATE": "No podés dar de baja al último administrador activo",
+  "workMode.label": "Modalidad",
+  "workMode.FIXED": "Horario fijo",
+  "workMode.FREELANCE": "Freelance",
+  "workMode.FIXED.help":
+    "Sigue el horario del equipo: se le pregunta si sigue trabajando fuera de horario, registra asistencia y advertencias por tardanza, y sus horas se cuentan dentro del horario.",
+  "workMode.FREELANCE.help":
+    "Trabaja cuando quiere: nunca se le pregunta de forma periódica, no registra asistencia ni tardanzas, y cuenta cada minuto en Trabajando. Puede indicar cuánto va a durar su sesión y se le pregunta una sola vez al terminar.",
+  "workMode.changed": "{name} ahora trabaja en modalidad: {mode}.",
+  "freelance.plannedLabel": "¿Cuánto vas a trabajar?",
+  "freelance.plannedOpen": "Sin hora de fin",
+  "freelance.plannedHelp":
+    "Te preguntamos una sola vez cuando termine. Sin hora de fin, no te preguntamos nada.",
+  "freelance.sessionUntil": "Sesión hasta las {time}",
+  "freelance.openSession": "Sesión sin hora de fin",
+  "freelance.endSession": "Terminar sesión",
+  "freelance.sessionEndTitle": "Terminó tu sesión",
+  "freelance.sessionEndBody": "Terminó la sesión que planificaste. ¿Seguís trabajando?",
+  "freelance.keepOnFor": "Seguir trabajando por",
+  "freelance.keepOn": "Seguir trabajando",
+  "freelance.sessionEndHint":
+    "Si no respondés, la sesión se cierra a la hora que planificaste. No se le avisa a nadie.",
+  "freelance.sessionEnded": "Sesión terminada. ¡Buen trabajo!",
+  "freelance.sessionEndedDetail": "Sesión de trabajo terminada",
+  "freelance.noAttendance":
+    "Como freelancer no tenés horario, así que no se registran llegadas ni hay advertencias por tardanza.",
+  "nav.freelance": "Freelancers",
+  "freelanceHours.eyebrow": "FREELANCERS",
+  "freelanceHours.title": "Horas trabajadas",
+  "freelanceHours.tagline":
+    "Cuenta cada minuto en Trabajando, a cualquier hora. Sirve para validar entregas y pagar.",
+  "freelanceHours.empty": "No hay freelancers. Cambiá la modalidad de una cuenta a Freelance desde Cuentas.",
+  "freelanceHours.noHours": "Sin horas en este período.",
+  "freelanceHours.worked": "Horas trabajadas",
+  "freelanceHours.sessions": "Sesiones",
+  "freelanceHours.byDay": "Por día",
+  "freelanceHours.byTask": "Por tarea",
+  "freelanceHours.noTask": "Sin tarea declarada",
+  "freelanceHours.deletedTask": "(eliminada)",
+  "freelanceHours.workingNow": "Trabajando ahora",
+  "freelanceHours.longSessions":
+    "{count} sesión(es) de más de 12 h. Puede que haya quedado abierta: revisala antes de pagar.",
+  "freelanceHours.viewPdf": "Ver PDF",
+  "freelanceHours.viewAllPdf": "PDF de todos los freelancers",
+  "freelanceHours.pdfFilename": "horas-freelance.pdf",
+  "error.INVALID_SESSION_LENGTH": "Duración de sesión inválida",
+  "error.NOT_WORKING": "No estás trabajando en este momento",
+  "error.INVALID_WORK_MODE": "Modalidad inválida",
+  "error.FREELANCE_NO_ATTENDANCE": "Los freelancers no tienen horario, así que no se les registra llegada",
 };
 
 export const CATALOGUES = { en, es };

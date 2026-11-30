@@ -39,7 +39,7 @@ import {
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Navigate, useOutletContext } from "react-router-dom";
 import type { AppOutletContext } from "../layouts/AppLayout";
-import { isAdminRole, roleMeta } from "../components/roles";
+import { FREELANCE_CHIP, isAdminRole, isFreelance, roleMeta } from "../components/roles";
 import NewAccountDialog from "../components/admin/NewAccountDialog";
 import ChangeRoleDialog from "../components/admin/ChangeRoleDialog";
 import {
@@ -388,6 +388,18 @@ function AccountsAdmin({ meId }: { meId: number }) {
                           label={role.label}
                           sx={{ fontWeight: 700, bgcolor: role.soft, color: role.color }}
                         />
+                        {isFreelance(account.workMode) && (
+                          <Chip
+                            size="small"
+                            label={t("workMode.FREELANCE")}
+                            sx={{
+                              ml: 0.75,
+                              fontWeight: 700,
+                              bgcolor: FREELANCE_CHIP.soft,
+                              color: FREELANCE_CHIP.color,
+                            }}
+                          />
+                        )}
                       </TableCell>
                       <TableCell>
                         <Chip

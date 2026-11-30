@@ -63,3 +63,22 @@ export function isStaff(role?: string) {
 export function isAdminRole(role?: string) {
   return role === "ADMIN";
 }
+
+/**
+ * How someone works, next to what they may do. Mirrors the WorkMode enum: a
+ * FREELANCE account has no working hours, so it is never asked on a schedule,
+ * has no attendance, and every Working minute counts.
+ */
+export type WorkMode = "FIXED" | "FREELANCE";
+
+export const WORK_MODES: WorkMode[] = ["FIXED", "FREELANCE"];
+
+export function isFreelance(workMode?: string | null) {
+  return workMode === "FREELANCE";
+}
+
+/** Chip colours for the Freelance tag, same mixing as the role chips. */
+export const FREELANCE_CHIP = {
+  color: "#0f7b5f",
+  soft: "color-mix(in srgb, #0f7b5f 16%, var(--surface))",
+};

@@ -150,12 +150,12 @@ async function weekTaskTimes({ projectId, weekStart }: WeekKey, employeeId?: num
       endedAt: true,
       taskId: true,
       taskTitle: true,
-      employee: { select: { name: true } },
+      employee: { select: { name: true, workMode: true } },
       task: { select: { title: true, state: true } },
     },
   });
   // Only the working hours count: a Working status left open overnight must
-  // not book the night against the task.
+  // not book the night against the task. Freelancers excepted (per row).
   return teamTaskTimes(rows, from, to, new Date(), calendar);
 }
 

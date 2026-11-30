@@ -29,7 +29,7 @@ import {
   resolveWorkingTask,
 } from "../activities/activity-task";
 import { z } from "zod";
-import { Prisma, Role } from "@prisma/client";
+import { Prisma, Role, WorkMode } from "@prisma/client";
 import { LOCALE } from "../locale";
 import {
   WORKDAY_SETTINGS_ID,
@@ -49,10 +49,15 @@ const createEmployeeSchema = z.object({
   email: z.string().trim().email(),
   password: z.string().min(8).max(72),
   role: z.nativeEnum(Role),
+  workMode: z.nativeEnum(WorkMode).optional().default(WorkMode.FIXED),
 });
 
 const changeRoleSchema = z.object({
   role: z.nativeEnum(Role),
+});
+
+const changeWorkModeSchema = z.object({
+  workMode: z.nativeEnum(WorkMode),
 });
 
 
@@ -75,6 +80,7 @@ router.get("/employees", requireStaff, async (_req, res) => {
       name: true,
       email: true,
       role: true,
+      workMode: true,
       currentStatus: true,
       statusSince: true,
       active: true,
@@ -103,6 +109,7 @@ router.get("/employees", requireStaff, async (_req, res) => {
         name: employee.name,
         email: employee.email,
         role: employee.role,
+        workMode: employee.workMode,
         currentStatus: employee.currentStatus,
         statusSince: employee.statusSince,
         active: employee.active,
@@ -251,6 +258,7 @@ router.post("/employees", requireAdmin, async (req, res) => {
           email,
           password: await hashPassword(parsed.data.password),
           role: parsed.data.role,
+          workMode: parsed.data.workMode,
           active: true,
         },
         select: {
@@ -259,6 +267,7 @@ router.post("/employees", requireAdmin, async (req, res) => {
           name: true,
           email: true,
           role: true,
+          workMode: true,
           active: true,
         },
       });
@@ -317,6 +326,50 @@ router.patch("/employees/:id/role", requireAdmin, async (req, res) => {
   });
 
   emitAccountsChanged();
+  res.json(updated);
+});
+
+/**
+ * Fixed hours or freelance. Independent of the role: it changes which checks
+ * apply (the out-of-hours check, attendance) and how hours are counted, not
+ * what the person may do.
+ *
+ * The activity check starts over from now, whichever way it goes: a question
+ * still open belonged to the other mode, and a fixed employee who is Working
+ * out of hours is asked one interval from now rather than on the next tick.
+ */
+router.patch("/employees/:id/work-mode", requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    return res.status(400).json({ code: "INVALID_EMPLOYEE", message: "Invalid employee" });
+  }
+
+  const parsed = changeWorkModeSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ code: "INVALID_WORK_MODE", message: "Invalid work mode" });
+  }
+
+  const exists = await prisma.employee.findUnique({ where: { id }, select: { id: true } });
+  if (!exists) {
+    return res.status(404).json({ code: "EMPLOYEE_NOT_FOUND", message: "Employee not found" });
+  }
+
+  const now = new Date();
+  const updated = await prisma.employee.update({
+    where: { id },
+    data: {
+      workMode: parsed.data.workMode,
+      sessionEndsAt: null,
+      missedChecks: 0,
+      lastPromptedAt: now,
+      lastConfirmedAt: now,
+    },
+    select: { id: true, employeeNumber: true, name: true, workMode: true, currentStatus: true, statusSince: true },
+  });
+
+  cancelConfirmation(id);
+  emitAccountsChanged();
+  emitStatusChanged(updated);
   res.json(updated);
 });
 
@@ -584,12 +637,15 @@ router.post("/employees/:id/status", requireAdmin, async (req, res) => {
       where: { id: employeeId },
       // Same fresh activity check as POST /activities/status: without it a
       // stale unanswered question disconnects the person on the next tick.
+      // An admin sets no session length: a freelancer put to Working here is
+      // open-ended, and any other status ends their session.
       data: {
         currentStatus: parsed.data.status,
         statusSince: now,
         missedChecks: 0,
         lastPromptedAt: now,
         lastConfirmedAt: now,
+        sessionEndsAt: null,
       },
       select: {
         id: true,
@@ -701,6 +757,7 @@ router.get("/report.pdf", requireStaff, async (req, res) => {
         select: {
           employeeNumber: true,
           name: true,
+          workMode: true,
         },
       },
       checklistItems: SEGMENT_ITEMS_SELECT,

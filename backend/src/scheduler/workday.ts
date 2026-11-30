@@ -390,6 +390,51 @@ export function activityCheckAction(
   return checkDue(lastPromptedAt, config.recheckIntervalMinutes, at) ? "prompt" : "skip";
 }
 
+export type SessionCheckState = ActivityCheckState & { sessionEndsAt: Date | null };
+
+/**
+ * What the session check does with one WORKING freelancer on this tick.
+ *
+ * Freelancers are never asked on a schedule: they work out of hours by
+ * definition. The only question they get is ONE, when the session they
+ * declared runs out, and with no declared end there is no question at all.
+ *
+ *  - "skip": no declared end, not reached yet, or already answered.
+ *  - "prompt": the end has passed and nobody has asked about it yet (or the
+ *    last attempt found nobody listening and the grace interval is up).
+ *  - "wait": asked, still inside the answer window.
+ *  - "close": asked, never answered, out of time, and no live timer left to
+ *    resolve it (the restart backstop, like "disconnect" above).
+ *
+ * "Asked about this end" is `lastPromptedAt >= sessionEndsAt`: keeping on
+ * moves `sessionEndsAt` forward, which makes the next end unasked again
+ * without any extra bookkeeping.
+ */
+export function sessionCheckAction(
+  state: SessionCheckState,
+  config: Pick<WorkdayConfig, "confirmationTimeoutSeconds" | "recheckIntervalMinutes">,
+  at: Date,
+  hasPending: boolean
+): "skip" | "prompt" | "wait" | "close" {
+  const { sessionEndsAt, lastPromptedAt, lastConfirmedAt, missedChecks } = state;
+  if (!sessionEndsAt || at < sessionEndsAt) return "skip";
+
+  const askedAboutThisEnd = lastPromptedAt !== null && lastPromptedAt >= sessionEndsAt;
+  if (!askedAboutThisEnd) return "prompt";
+
+  if (lastConfirmedAt !== null && lastConfirmedAt >= lastPromptedAt) return "skip";
+
+  // The last attempt found no tab open: one grace interval, then try again.
+  if (missedChecks > 0) {
+    return checkDue(lastPromptedAt, config.recheckIntervalMinutes, at) ? "prompt" : "skip";
+  }
+
+  if (checkExpired(lastPromptedAt, lastConfirmedAt, config.confirmationTimeoutSeconds, at) && !hasPending) {
+    return "close";
+  }
+  return "wait";
+}
+
 /** Human "DD/MM/YYYY at HH:MM" in the configured zone, for notification text. */
 export function formatZoned(timeZone: string, at: Date = new Date()) {
   const date = new Intl.DateTimeFormat("en-GB", {

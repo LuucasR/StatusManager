@@ -23,7 +23,7 @@ import {
 } from "@mui/material";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useOutletContext } from "react-router-dom";
-import { isAdminRole } from "../components/roles";
+import { isAdminRole, isFreelance } from "../components/roles";
 import type { AppOutletContext } from "../layouts/AppLayout";
 import { t, tf } from "../i18n";
 import { HalfCell, LateChip } from "../components/attendance/AttendanceChips";
@@ -72,7 +72,18 @@ export default function AttendancePage() {
     );
   }
 
-  return isAdminRole(me.role) ? <AdminAttendance /> : <MyAttendance />;
+  if (isAdminRole(me.role)) return <AdminAttendance />;
+
+  // No working hours, so there is no month of arrivals to show them.
+  if (isFreelance(me.workMode)) {
+    return (
+      <Container maxWidth="lg" sx={{ py: 4 }}>
+        <Alert severity="info">{t("freelance.noAttendance")}</Alert>
+      </Container>
+    );
+  }
+
+  return <MyAttendance />;
 }
 
 /**

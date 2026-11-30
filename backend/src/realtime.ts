@@ -18,9 +18,11 @@ const employeeRoom = (employeeId: number) => `emp:${employeeId}`;
 
 /**
  * Why they are being asked. The dialog words the question differently: the
- * scheduler's comes out of hours on its own, an admin's is somebody asking.
+ * scheduler's comes out of hours on its own, an admin's is somebody asking, and
+ * "sessionEnd" is a freelancer's declared session running out (the dialog then
+ * offers to keep on for a while, or to stop).
  */
-export type ConfirmationReason = "offHours" | "admin";
+export type ConfirmationReason = "offHours" | "admin" | "sessionEnd";
 
 type PendingConfirmation = {
   employeeId: number;

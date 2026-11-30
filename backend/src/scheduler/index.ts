@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import prisma from "../prisma/client";
 import { logger } from "../logger";
-import { runActivityCheck, runClose, runStartOfDay } from "./jobs";
+import { runActivityCheck, runClose, runSessionCheck, runStartOfDay } from "./jobs";
 import {
   closeMinutes,
   getWorkdayConfig,
@@ -92,6 +92,15 @@ async function claimDay(job: string, day: string) {
 
 async function tick() {
   const config = await getWorkdayConfig();
+
+  // Before the `enabled` guard: a freelancer's session end is their own, not
+  // part of the team's workday automation.
+  try {
+    await runSessionCheck(config);
+  } catch (error) {
+    logger.error({ err: error }, "session check failed");
+  }
+
   if (!config.enabled) return;
 
   const now = zonedNow(config.timezone);

@@ -1,4 +1,4 @@
-import { ActivityStatus, TaskState } from "@prisma/client";
+import { ActivityStatus, TaskState, WorkMode } from "@prisma/client";
 import prisma from "../prisma/client";
 import { closeProgress } from "../tasks/task-timing";
 import { emitStatusChanged, emitTaskChanged, setConfirmationTimeoutHandler } from "../realtime";
@@ -133,6 +133,17 @@ async function adminIds() {
  * actionable.
  */
 export async function handleMissedConfirmation(employeeId: number) {
+  // A freelancer who does not answer simply stopped: their session is closed
+  // quietly instead of being filed as a failed check. See endFreelanceSession.
+  const person = await prisma.employee.findUnique({
+    where: { id: employeeId },
+    select: { workMode: true, sessionEndsAt: true },
+  });
+  if (person?.workMode === WorkMode.FREELANCE) {
+    await endFreelanceSession(employeeId, person.sessionEndsAt ?? undefined);
+    return;
+  }
+
   const config = await getWorkdayConfig();
 
   // Not "end-of-day" any more: the same check repeats through the night, the
@@ -167,6 +178,72 @@ export async function handleMissedConfirmation(employeeId: number) {
     { employeeId, employeeNumber: employee.employeeNumber, taskTitle, taskPaused },
     "employee auto-disconnected after missing the activity check"
   );
+}
+
+/** What the closing segment says, so the history reads as a normal end of work. */
+export const SESSION_ENDED_DETAIL = "Work session ended";
+
+/**
+ * Ends a freelancer's Working session: Working closes and Away opens.
+ *
+ * The quiet counterpart of autoDisconnect. A freelancer who does not answer
+ * the end-of-session question has, in all likelihood, simply stopped working,
+ * so nothing here is a finding: no AUTO_DISCONNECTED, no notification to the
+ * admins and no task paused (a manual status change does not pause one
+ * either; the end-of-day sweep does it if nobody else is on it).
+ *
+ * `endAt` is when the session was declared to end. The Working segment is
+ * closed THERE, not when the unanswered question timed out, so the minutes
+ * spent waiting for an answer are not booked as work. It is clamped between
+ * the segment's start and now.
+ *
+ * Returns null, changing nothing, when they are no longer Working: they picked
+ * another status in the meantime, and that status stands.
+ */
+export async function endFreelanceSession(employeeId: number, endAt?: Date) {
+  const now = new Date();
+
+  const employee = await prisma.$transaction(async (tx) => {
+    const open = await tx.activityHistory.findFirst({
+      where: { employeeId, endedAt: null },
+      select: { status: true, startedAt: true },
+      orderBy: { startedAt: "desc" },
+    });
+    if (!open || open.status !== ActivityStatus.WORKING) return null;
+
+    const wanted = endAt && endAt < now ? endAt : now;
+    const at = wanted < open.startedAt ? open.startedAt : wanted;
+
+    await tx.activityHistory.updateMany({
+      where: { employeeId, endedAt: null },
+      data: { endedAt: at },
+    });
+    await tx.activityHistory.create({
+      data: {
+        employeeId,
+        status: ActivityStatus.OFFLINE,
+        detail: SESSION_ENDED_DETAIL,
+        startedAt: at,
+      },
+    });
+    return tx.employee.update({
+      where: { id: employeeId },
+      data: {
+        currentStatus: ActivityStatus.OFFLINE,
+        statusSince: at,
+        sessionEndsAt: null,
+        missedChecks: 0,
+        lastPromptedAt: now,
+        lastConfirmedAt: now,
+      },
+      select: EMPLOYEE_PUBLIC,
+    });
+  });
+
+  if (!employee) return null;
+  emitStatusChanged(employee);
+  logger.info({ employeeId, employeeNumber: employee.employeeNumber }, "freelance work session ended");
+  return employee;
 }
 
 /**

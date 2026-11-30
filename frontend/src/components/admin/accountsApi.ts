@@ -1,5 +1,5 @@
 import { api } from "../../api";
-import type { Role } from "../roles";
+import type { Role, WorkMode } from "../roles";
 
 /** PENDING is a sign-up waiting for approval; DEACTIVATED a reversible "baja". */
 export type AccountStatus = "PENDING" | "ACTIVE" | "DEACTIVATED";
@@ -10,6 +10,7 @@ export type Account = {
   name: string;
   email: string;
   role: Role;
+  workMode: WorkMode;
   accountStatus: AccountStatus;
   createdAt: string;
   deactivatedAt: string | null;

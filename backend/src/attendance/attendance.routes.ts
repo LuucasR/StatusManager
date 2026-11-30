@@ -97,7 +97,10 @@ function badDate(res: import("express").Response) {
   });
 }
 
-/** Every active employee, with their entry for the day if there is one. */
+/**
+ * Every active employee on fixed hours, with their entry for the day if there
+ * is one. Freelancers have no start time to arrive late to.
+ */
 router.get("/day/:date", async (req, res) => {
   const date = String(req.params.date);
   if (!isCalendarDay(date)) return badDate(res);
@@ -105,7 +108,7 @@ router.get("/day/:date", async (req, res) => {
   const [{ day, exception }, employees, entries] = await Promise.all([
     expectedStartOf(date),
     prisma.employee.findMany({
-      where: { active: true },
+      where: { active: true, workMode: "FIXED" },
       select: EMPLOYEE_SELECT,
       orderBy: { name: "asc" },
     }),
@@ -153,10 +156,17 @@ router.put("/:date/:employeeId", async (req, res) => {
 
   const employee = await prisma.employee.findUnique({
     where: { id: employeeId },
-    select: { id: true },
+    select: { id: true, workMode: true },
   });
   if (!employee) {
     return res.status(404).json({ code: "EMPLOYEE_NOT_FOUND", message: "Employee not found" });
+  }
+  // No arrivals, so no late minutes and no automatic warnings either.
+  if (employee.workMode === "FREELANCE") {
+    return res.status(400).json({
+      code: "FREELANCE_NO_ATTENDANCE",
+      message: "Freelancers have no working hours, so no arrival is recorded for them",
+    });
   }
 
   // Computed here, never trusted from the client: the snapshot is what the
@@ -242,10 +252,14 @@ router.get("/summary", async (req, res) => {
     }),
   ]);
 
-  // Someone deactivated mid-month still owes the days they were recorded for.
+  // Someone deactivated mid-month still owes the days they were recorded for,
+  // and so does someone recorded before they turned freelance.
   const employees = await prisma.employee.findMany({
     where: {
-      OR: [{ active: true }, { id: { in: [...new Set(entries.map((e) => e.employeeId))] } }],
+      OR: [
+        { active: true, workMode: "FIXED" },
+        { id: { in: [...new Set(entries.map((e) => e.employeeId))] } },
+      ],
     },
     select: EMPLOYEE_SELECT,
     orderBy: { name: "asc" },

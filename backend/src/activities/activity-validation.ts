@@ -8,6 +8,13 @@ export { statusesRequiringDetail };
 export const MAX_WORKING_ITEMS = 3;
 
 /**
+ * A freelancer's planned session length, or how much longer they keep on: at
+ * least a quarter of an hour, at most a full day. Shared by the status change
+ * and the answer to the end-of-session question.
+ */
+export const sessionMinutesSchema = z.number().int().min(15).max(24 * 60);
+
+/**
  * Shared by POST /activities/status and POST /admin/employees/:id/status.
  *
  * Validates SHAPE only. Whether the task exists, whether the employee takes
@@ -44,6 +51,12 @@ export const changeStatusSchema = z
       })
       .optional()
       .default([]),
+    /**
+     * How long a freelancer expects to work, for WORKING only. Null or absent
+     * is an open-ended session, which is never asked about. Ignored for
+     * anybody on fixed hours: the out-of-hours check is theirs.
+     */
+    plannedMinutes: sessionMinutesSchema.nullable().optional(),
   })
   .superRefine((value, context) => {
     if (statusesRequiringDetail.has(value.status) && value.detail.length < 3) {
@@ -60,6 +73,14 @@ export const changeStatusSchema = z
         code: "custom",
         path: ["taskId"],
         message: "A task can only be declared when switching to Working",
+      });
+    }
+
+    if (value.plannedMinutes != null && value.status !== ActivityStatus.WORKING) {
+      context.addIssue({
+        code: "custom",
+        path: ["plannedMinutes"],
+        message: "A session length can only be given when switching to Working",
       });
     }
 

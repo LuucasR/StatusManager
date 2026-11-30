@@ -10,8 +10,9 @@ import {
   getPendingConfirmation,
 } from "../realtime";
 import { checkExpired, confirmationSecondsLeft, getWorkdayConfig } from "../scheduler/workday";
+import { endFreelanceSession } from "./activity-confirmation";
 import { renderActivityReport } from "../reports/activity-report";
-import { changeStatusSchema } from "./activity-validation";
+import { changeStatusSchema, sessionMinutesSchema } from "./activity-validation";
 import { overlappingWhere, visibleHistoryWhere } from "./activity-status";
 import {
   OPEN_SEGMENT_SELECT,
@@ -24,7 +25,7 @@ import {
 } from "./activity-task";
 import { summarize } from "./activity-summary";
 import { LOCALE } from "../locale";
-import { loadWorkCalendar } from "../workday/work-calendar";
+import { calendarFor, loadWorkCalendar } from "../workday/work-calendar";
 
 const router = Router();
 router.use(requireAuth);
@@ -61,6 +62,8 @@ router.get("/me", async (req, res) => {
       name: true,
       email: true,
       role: true,
+      workMode: true,
+      sessionEndsAt: true,
       currentStatus: true,
       statusSince: true,
       activities: { where: { endedAt: null }, take: 1, select: OPEN_SEGMENT_SELECT },
@@ -81,6 +84,7 @@ router.get("/team", async (_req, res) => {
       employeeNumber: true,
       name: true,
       role: true,
+      workMode: true,
       currentStatus: true,
       statusSince: true,
       activities: {
@@ -100,6 +104,7 @@ router.get("/team", async (_req, res) => {
         employeeNumber: employee.employeeNumber,
         name: employee.name,
         role: employee.role,
+        workMode: employee.workMode,
         currentStatus: employee.currentStatus,
         statusSince: employee.statusSince,
         active: true,
@@ -151,6 +156,10 @@ router.get("/summary", async (req, res) => {
   }
   const { from, to } = range.data;
 
+  const me = await prisma.employee.findUnique({
+    where: { id: req.auth!.employeeId },
+    select: { workMode: true },
+  });
   const rows = await prisma.activityHistory.findMany({
     where: {
       employeeId: req.auth!.employeeId,
@@ -184,7 +193,7 @@ router.get("/summary", async (req, res) => {
   res.json({
     from: from ?? null,
     to: to ?? null,
-    ...summarize(rows, from, to, new Date(), await loadWorkCalendar()),
+    ...summarize(rows, from, to, new Date(), calendarFor(me?.workMode, await loadWorkCalendar())),
   });
 });
 
@@ -228,6 +237,7 @@ router.get("/report.pdf", async (req, res) => {
       employee: {
         employeeNumber: employee.employeeNumber,
         name: employee.name,
+        workMode: employee.workMode,
       },
     })),
   });
@@ -258,7 +268,7 @@ router.get("/pending-confirmation", async (req, res) => {
   const [employee, config] = await Promise.all([
     prisma.employee.findUnique({
       where: { id: employeeId },
-      select: { lastPromptedAt: true, lastConfirmedAt: true },
+      select: { lastPromptedAt: true, lastConfirmedAt: true, workMode: true },
     }),
     getWorkdayConfig(),
   ]);
@@ -271,11 +281,29 @@ router.get("/pending-confirmation", async (req, res) => {
     : null;
 
   if (secondsLeft === null) return res.json({ pending: false });
-  res.json({ pending: true, secondsLeft, reason: "offHours" });
+  // A freelancer is only ever asked by the scheduler about the end of a session.
+  res.json({
+    pending: true,
+    secondsLeft,
+    reason: employee?.workMode === "FREELANCE" ? "sessionEnd" : "offHours",
+  });
 });
+
+/**
+ * `extendMinutes` is a freelancer's "keep on for another hour": the next end
+ * of session, from now. A freelancer answering without it, once their declared
+ * end has passed, keeps on with no end at all - the session is never asked
+ * about again. An answer to an admin's question in the middle of a session
+ * leaves the declared end where it was.
+ */
+const confirmSchema = z.object({ extendMinutes: sessionMinutesSchema.nullable().optional() });
 
 router.post("/confirm-activity", async (req, res) => {
   const employeeId = req.auth!.employeeId;
+  const body = confirmSchema.safeParse(req.body ?? {});
+  if (!body.success) {
+    return res.status(400).json({ code: "INVALID_SESSION_LENGTH", message: "Invalid session length" });
+  }
   let confirmed = confirmActivity(employeeId);
 
   // The in-process timer is gone - a restart, or the host waking from sleep -
@@ -310,12 +338,38 @@ router.post("/confirm-activity", async (req, res) => {
   // this, not the in-memory map, so an answer survives a restart between the
   // prompt and the close - and it is what keeps this person's tasks off the
   // pause list.
+  const now = new Date();
+  const person = await prisma.employee.findUnique({
+    where: { id: employeeId },
+    select: { workMode: true, sessionEndsAt: true },
+  });
+  const extend = body.data.extendMinutes;
+  let sessionEndsAt = person?.sessionEndsAt ?? null;
+  if (person?.workMode === "FREELANCE") {
+    if (extend != null) sessionEndsAt = new Date(now.getTime() + extend * 60_000);
+    else if (sessionEndsAt && sessionEndsAt <= now) sessionEndsAt = null;
+  }
+
   await prisma.employee.update({
     where: { id: employeeId },
-    data: { lastConfirmedAt: new Date(), missedChecks: 0 },
+    data: { lastConfirmedAt: now, missedChecks: 0, sessionEndsAt },
   });
 
-  res.json({ success: true });
+  res.json({ success: true, sessionEndsAt });
+});
+
+/**
+ * A freelancer stopping for the day: Working closes and Away opens, with no
+ * comment to type. Answers an open end-of-session question too.
+ */
+router.post("/end-session", async (req, res) => {
+  const employeeId = req.auth!.employeeId;
+  const ended = await endFreelanceSession(employeeId);
+  if (!ended) {
+    return res.status(400).json({ code: "NOT_WORKING", message: "You are not working right now" });
+  }
+  cancelConfirmation(employeeId);
+  res.json({ success: true, employee: ended });
 });
 
 
@@ -331,6 +385,15 @@ router.post("/status", async (req, res) => {
   }
 
   const now = new Date();
+
+  // Only a freelancer's session has a declared end; for anyone else, and for
+  // any status but Working, there is none.
+  const me = await prisma.employee.findUnique({
+    where: { id: req.auth!.employeeId },
+    select: { workMode: true },
+  });
+  const planned = me?.workMode === "FREELANCE" ? parsed.data.plannedMinutes ?? null : null;
+  const sessionEndsAt = planned ? new Date(now.getTime() + planned * 60_000) : null;
 
   // Outside the transaction: these are reads, and if it rejects there is
   // nothing to undo. `enforce` only here - an admin is not bound by someone
@@ -383,6 +446,7 @@ router.post("/status", async (req, res) => {
         missedChecks: 0,
         lastPromptedAt: now,
         lastConfirmedAt: now,
+        sessionEndsAt,
       },
       select: { id: true, employeeNumber: true, name: true, currentStatus: true, statusSince: true },
     });

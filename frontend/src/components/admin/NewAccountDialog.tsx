@@ -15,8 +15,8 @@ import {
 } from "@mui/material";
 import { useEffect, useState } from "react";
 import { api } from "../../api";
-import { ROLE_META, ROLE_ORDER, type Role } from "../roles";
-import { t, tf } from "../../i18n";
+import { ROLE_META, ROLE_ORDER, WORK_MODES, type Role, type WorkMode } from "../roles";
+import { t, tf, type TranslationKey } from "../../i18n";
 
 type Props = {
   open: boolean;
@@ -29,6 +29,7 @@ export default function NewAccountDialog({ open, onClose, onCreated }: Props) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<Role>("EMPLOYEE");
+  const [workMode, setWorkMode] = useState<WorkMode>("FIXED");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -38,6 +39,7 @@ export default function NewAccountDialog({ open, onClose, onCreated }: Props) {
     setEmail("");
     setPassword("");
     setRole("EMPLOYEE");
+    setWorkMode("FIXED");
     setError("");
   }, [open]);
 
@@ -51,7 +53,7 @@ export default function NewAccountDialog({ open, onClose, onCreated }: Props) {
     try {
       const created = await api<{ employeeNumber: number; name: string }>("/admin/employees", {
         method: "POST",
-        body: JSON.stringify({ name: name.trim(), email: email.trim(), password, role }),
+        body: JSON.stringify({ name: name.trim(), email: email.trim(), password, role, workMode }),
       });
       onCreated(
         tf("account.created", {
@@ -110,6 +112,25 @@ export default function NewAccountDialog({ open, onClose, onCreated }: Props) {
 
           <Typography variant="caption" color="text.secondary">
             {ROLE_META[role].help}
+          </Typography>
+
+          <FormControl fullWidth>
+            <InputLabel>{t("workMode.label")}</InputLabel>
+            <Select
+              value={workMode}
+              label={t("workMode.label")}
+              onChange={(e) => setWorkMode(e.target.value as WorkMode)}
+            >
+              {WORK_MODES.map((value) => (
+                <MenuItem key={value} value={value}>
+                  {t(`workMode.${value}` as TranslationKey)}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+
+          <Typography variant="caption" color="text.secondary">
+            {t(`workMode.${workMode}.help` as TranslationKey)}
           </Typography>
 
           <Alert severity="info" variant="outlined">

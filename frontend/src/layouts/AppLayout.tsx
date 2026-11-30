@@ -36,7 +36,7 @@ import ChatProvider from "../components/chat/ChatProvider";
 import ChatLauncher from "../components/chat/ChatLauncher";
 import ActivityConfirmationDialog from "../components/activities/ActivityConfirmationDialog";
 import ItemDoneDialog from "../components/activities/ItemDoneDialog";
-import { isAdminRole, type Role } from "../components/roles";
+import { isAdminRole, type Role, type WorkMode } from "../components/roles";
 import ShellWatchers, { type NavBadges } from "../components/announcements/ShellWatchers";
 import AppSettings from "../components/AppSettings";
 import { t } from "../i18n";
@@ -49,6 +49,7 @@ export type SessionEmployee = {
   name: string;
   email?: string;
   role?: Role;
+  workMode?: WorkMode;
 };
 
 /** Context the nested pages receive through useOutletContext(). */

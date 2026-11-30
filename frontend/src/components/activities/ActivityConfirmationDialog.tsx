@@ -5,6 +5,10 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControl,
+  InputLabel,
+  MenuItem,
+  Select,
   Snackbar,
   Typography,
 } from "@mui/material";
@@ -19,11 +23,23 @@ import {
   showDesktopNotification,
   stopTitleFlash,
 } from "../../alerts/attention";
+import { OPEN_SESSION, SESSION_MINUTES, formatSessionLength } from "./sessionLength";
 
 /** How often the chime repeats while the check is unanswered. */
 const REPEAT_CHIME_MS = 15_000;
 
-type Reason = "offHours" | "admin";
+/** "sessionEnd": a freelancer's declared session ran out. See the backend's ConfirmationReason. */
+type Reason = "offHours" | "admin" | "sessionEnd";
+
+function titleFor(why: Reason) {
+  return why === "sessionEnd" ? t("freelance.sessionEndTitle") : t("dashboard.confirmationTitle");
+}
+
+function bodyFor(why: Reason) {
+  if (why === "admin") return t("dashboard.confirmationBody");
+  if (why === "sessionEnd") return t("freelance.sessionEndBody");
+  return t("activityCheck.offHoursBody");
+}
 
 type RequestPayload = { timeoutSeconds?: number; reason?: Reason } | undefined;
 
@@ -65,6 +81,9 @@ export default function ActivityConfirmationDialog({ me }: { me: { id: number } 
   const [countdown, setCountdown] = useState(0);
   const [confirming, setConfirming] = useState(false);
   const [message, setMessage] = useState("");
+  const [notice, setNotice] = useState("");
+  /** How much longer a freelancer keeps on: minutes as a string, or OPEN_SESSION. */
+  const [extend, setExtend] = useState<string>("60");
   const toast = useRef<Notification | null>(null);
 
   /**
@@ -74,13 +93,12 @@ export default function ActivityConfirmationDialog({ me }: { me: { id: number } 
    */
   const alert = useCallback((why: Reason) => {
     playChime("urgent");
-    flashTitle(t("dashboard.confirmationTitle"));
+    flashTitle(titleFor(why));
     toast.current?.close();
-    toast.current = showDesktopNotification(
-      t("dashboard.confirmationTitle"),
-      why === "admin" ? t("dashboard.confirmationBody") : t("activityCheck.offHoursBody"),
-      { tag: "activity-check", urgent: true }
-    );
+    toast.current = showDesktopNotification(titleFor(why), bodyFor(why), {
+      tag: "activity-check",
+      urgent: true,
+    });
   }, []);
 
   const show = useCallback((seconds: number, why: Reason) => {
@@ -89,6 +107,7 @@ export default function ActivityConfirmationDialog({ me }: { me: { id: number } 
     // A fresh prompt has to clear the previous one's in-flight flag, or a
     // failed attempt would leave the new dialog's button permanently disabled.
     setConfirming(false);
+    setExtend("60");
     setOpen(true);
   }, []);
 
@@ -188,7 +207,14 @@ export default function ActivityConfirmationDialog({ me }: { me: { id: number } 
     if (confirming) return;
     setConfirming(true);
     try {
-      await api("/activities/confirm-activity", { method: "POST" });
+      await api("/activities/confirm-activity", {
+        method: "POST",
+        body: JSON.stringify(
+          reason === "sessionEnd"
+            ? { extendMinutes: extend === OPEN_SESSION ? null : Number(extend) }
+            : {}
+        ),
+      });
     } catch (err) {
       setMessage((err as Error).message);
     } finally {
@@ -197,24 +223,67 @@ export default function ActivityConfirmationDialog({ me }: { me: { id: number } 
     }
   }
 
+  /** A freelancer stopping here: Working closes, nothing to type. */
+  async function endSession() {
+    if (confirming) return;
+    setConfirming(true);
+    try {
+      await api("/activities/end-session", { method: "POST" });
+      setNotice(t("freelance.sessionEnded"));
+    } catch (err) {
+      setMessage((err as Error).message);
+    } finally {
+      setConfirming(false);
+      setOpen(false);
+    }
+  }
+
+  const sessionEnd = reason === "sessionEnd";
+
   return (
     <>
       <Dialog open={open}>
-        <DialogTitle>{t("dashboard.confirmationTitle")}</DialogTitle>
+        <DialogTitle>{titleFor(reason)}</DialogTitle>
 
         <DialogContent>
-          <Typography>
-            {reason === "admin"
-              ? t("dashboard.confirmationBody")
-              : t("activityCheck.offHoursBody")}
-          </Typography>
+          <Typography>{bodyFor(reason)}</Typography>
+
+          {sessionEnd && (
+            <FormControl fullWidth sx={{ mt: 2.5 }}>
+              <InputLabel>{t("freelance.keepOnFor")}</InputLabel>
+              <Select
+                value={extend}
+                label={t("freelance.keepOnFor")}
+                onChange={(e) => setExtend(e.target.value)}
+              >
+                {SESSION_MINUTES.map((minutes) => (
+                  <MenuItem key={minutes} value={String(minutes)}>
+                    {formatSessionLength(minutes)}
+                  </MenuItem>
+                ))}
+                <MenuItem value={OPEN_SESSION}>{t("freelance.plannedOpen")}</MenuItem>
+              </Select>
+            </FormControl>
+          )}
 
           <Typography sx={{ mt: 2 }}>
             {tf("dashboard.confirmationCountdown", { seconds: countdown })}
           </Typography>
+
+          {sessionEnd && (
+            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>
+              {t("freelance.sessionEndHint")}
+            </Typography>
+          )}
         </DialogContent>
 
         <DialogActions>
+          {sessionEnd ? (
+            <Button color="inherit" disabled={confirming} onClick={() => void endSession()}>
+              {t("freelance.endSession")}
+            </Button>
+          ) : (
+            <>
           {/* Changing the status is itself an answer: the server buries the
               open check the moment the new status is saved. */}
           <Button
@@ -225,16 +294,29 @@ export default function ActivityConfirmationDialog({ me }: { me: { id: number } 
           >
             {t("dashboard.changeActivity")}
           </Button>
+            </>
+          )}
 
           <Button
             variant="contained"
             disabled={confirming}
             onClick={() => void confirmActivity()}
           >
-            {t("dashboard.stillOnIt")}
+            {sessionEnd ? t("freelance.keepOn") : t("dashboard.stillOnIt")}
           </Button>
         </DialogActions>
       </Dialog>
+
+      <Snackbar
+        open={Boolean(notice)}
+        autoHideDuration={5000}
+        onClose={() => setNotice("")}
+        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+      >
+        <Alert severity="success" onClose={() => setNotice("")} sx={{ width: "100%" }}>
+          {notice}
+        </Alert>
+      </Snackbar>
 
       <Snackbar
         open={Boolean(message)}

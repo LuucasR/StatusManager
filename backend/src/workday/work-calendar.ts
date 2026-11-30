@@ -1,3 +1,4 @@
+import type { WorkMode } from "@prisma/client";
 import prisma from "../prisma/client";
 import { weekdayOf } from "../attendance/attendance";
 import { addDays, zonedMidnight } from "../patch-notes/patch-week";
@@ -102,6 +103,19 @@ export function createWorkCalendar(
       return at >= window.start && at < window.end;
     },
   };
+}
+
+/**
+ * The calendar to measure one person's time against.
+ *
+ * Freelancers have no working hours to clip to: they work at night and on
+ * weekends by design, and clipping would book none of it. Their time is
+ * counted as it was logged. The ceiling the calendar gives everyone else
+ * (nobody books more than the schedule) does not apply to them, so a session
+ * left open does count until somebody closes it.
+ */
+export function calendarFor(workMode: WorkMode | null | undefined, calendar: WorkCalendar) {
+  return workMode === "FREELANCE" ? undefined : calendar;
 }
 
 /** The configured calendar: settings plus every dated exception (a small table). */

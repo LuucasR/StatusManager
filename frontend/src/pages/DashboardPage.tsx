@@ -17,6 +17,7 @@ import {
   DialogContent,
   DialogTitle,
   FormControl,
+  FormHelperText,
   InputLabel,
   MenuItem,
   Paper,
@@ -38,7 +39,20 @@ import PdfPreviewDialog from "../components/pdf/PdfPreviewDialog";
 import { usePdfPreview } from "../components/pdf/usePdfPreview";
 import ProjectsAdminCard from "../components/projects/ProjectsAdminCard";
 import { useOnReconnect, useSocketEvent } from "../realtime/useSocketEvent";
-import { isAdminRole, isStaff, roleMeta, type Role } from "../components/roles";
+import {
+  FREELANCE_CHIP,
+  isAdminRole,
+  isFreelance,
+  isStaff,
+  roleMeta,
+  type Role,
+  type WorkMode,
+} from "../components/roles";
+import {
+  OPEN_SESSION,
+  SESSION_MINUTES,
+  formatSessionLength,
+} from "../components/activities/sessionLength";
 import PeriodFilter from "../components/PeriodFilter";
 import WorkingTaskSelect, {
   WorkingItemSelect,
@@ -67,6 +81,9 @@ type Employee = {
   name: string;
   email?: string;
   role?: Role;
+  workMode?: WorkMode;
+  /** Only on /activities/me: when a freelancer's session was declared to end. */
+  sessionEndsAt?: string | null;
   currentStatus: Status;
   statusSince: string;
   detail: string;
@@ -92,6 +109,16 @@ type History = {
 };
 
 type HistoryResponse = { rows: History[]; truncated: boolean };
+
+/**
+ * The detail the server writes when a freelancer's session closes. Stored in
+ * English like every server text, and shown in the reader's language.
+ */
+const SESSION_ENDED_DETAIL = "Work session ended";
+
+function detailLabel(detail: string) {
+  return detail === SESSION_ENDED_DETAIL ? t("freelance.sessionEndedDetail") : detail;
+}
 
 function elapsed(since: string, now: number) {
   const seconds = Math.max(
@@ -126,6 +153,8 @@ export default function DashboardPage() {
   const [detail, setDetail] = useState("");
   const [taskId, setTaskId] = useState<number | null>(null);
   const [checklistItemIds, setChecklistItemIds] = useState<number[]>([]);
+  /** A freelancer's planned session: minutes as a string, or OPEN_SESSION. */
+  const [plannedMinutes, setPlannedMinutes] = useState<string>(OPEN_SESSION);
   // Read by the dialog's loading effect, which must not re-run on every pick.
   const taskIdRef = useRef(taskId);
   taskIdRef.current = taskId;
@@ -310,6 +339,9 @@ useOnReconnect(() => load());
   // admin fixing someone else's status should not book their own against it.
   const showTaskSelect = allowsTask.has(status) && !selectedEmployee;
 
+  /** Only a freelancer setting their own Working status declares how long it lasts. */
+  const showSessionLength = status === "WORKING" && !selectedEmployee && isFreelance(me?.workMode);
+
   /**
    * Mirrors resolveWorkingTask in the backend: the comment becomes mandatory
    * again for "Working" only when choosing not to declare a task WHILE having
@@ -354,6 +386,8 @@ useOnReconnect(() => load());
           taskId: allowsTask.has(status) && !selectedEmployee ? taskId : null,
           checklistItemIds:
             allowsTask.has(status) && !selectedEmployee && itemRequired ? validItemIds : [],
+          plannedMinutes:
+            showSessionLength && plannedMinutes !== OPEN_SESSION ? Number(plannedMinutes) : null,
         }),
       });
 
@@ -362,6 +396,7 @@ useOnReconnect(() => load());
       setDetail("");
       setTaskId(null);
       setChecklistItemIds([]);
+      setPlannedMinutes(OPEN_SESSION);
 
       await load();
     } catch (err) {
@@ -493,6 +528,18 @@ useOnReconnect(() => load());
               {item.done && ` (${t("dashboard.itemFinished")})`}
             </Typography>
           ))}
+          {me?.currentStatus === "WORKING" && isFreelance(me.workMode) && (
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+              {me.sessionEndsAt
+                ? tf("freelance.sessionUntil", {
+                    time: new Date(me.sessionEndsAt).toLocaleTimeString(LOCALE, {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    }),
+                  })
+                : t("freelance.openSession")}
+            </Typography>
+          )}
         </Paper>
 
         <Paper className="status-card accent" elevation={0}>
@@ -596,6 +643,19 @@ useOnReconnect(() => load());
                           }}
                         />
                       )}
+                      {isFreelance(employee.workMode) && (
+                        <Chip
+                          size="small"
+                          label={t("workMode.FREELANCE")}
+                          sx={{
+                            height: 18,
+                            fontSize: 10,
+                            fontWeight: 700,
+                            bgcolor: FREELANCE_CHIP.soft,
+                            color: FREELANCE_CHIP.color,
+                          }}
+                        />
+                      )}
                     </Stack>
                   </Box>
 
@@ -616,7 +676,7 @@ useOnReconnect(() => load());
         whiteSpace: "pre-wrap",
       }}
     >
-      {employee.detail || t("dashboard.noDetail")}
+      {detailLabel(employee.detail) || t("dashboard.noDetail")}
     </Typography>
 
     {employee.taskTitle && (
@@ -773,7 +833,7 @@ useOnReconnect(() => load());
                   ))}
                 </TableCell>
 
-                <TableCell>{item.detail || t("dashboard.noComment")}</TableCell>
+                <TableCell>{detailLabel(item.detail) || t("dashboard.noComment")}</TableCell>
 
                 <TableCell>
                   {new Date(item.startedAt).toLocaleString(LOCALE)}
@@ -847,6 +907,25 @@ useOnReconnect(() => load());
               value={checklistItemIds}
               onChange={setChecklistItemIds}
             />
+          )}
+
+          {showSessionLength && (
+            <FormControl fullWidth>
+              <InputLabel>{t("freelance.plannedLabel")}</InputLabel>
+              <Select
+                value={plannedMinutes}
+                label={t("freelance.plannedLabel")}
+                onChange={(e) => setPlannedMinutes(e.target.value)}
+              >
+                <MenuItem value={OPEN_SESSION}>{t("freelance.plannedOpen")}</MenuItem>
+                {SESSION_MINUTES.map((minutes) => (
+                  <MenuItem key={minutes} value={String(minutes)}>
+                    {formatSessionLength(minutes)}
+                  </MenuItem>
+                ))}
+              </Select>
+              <FormHelperText>{t("freelance.plannedHelp")}</FormHelperText>
+            </FormControl>
           )}
 
           <TextField

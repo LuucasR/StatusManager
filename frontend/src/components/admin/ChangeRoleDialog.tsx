@@ -14,10 +14,10 @@ import {
 } from "@mui/material";
 import { useEffect, useState } from "react";
 import { api } from "../../api";
-import { ROLE_META, ROLE_ORDER, type Role } from "../roles";
-import { t, tf } from "../../i18n";
+import { ROLE_META, ROLE_ORDER, WORK_MODES, type Role, type WorkMode } from "../roles";
+import { t, tf, type TranslationKey } from "../../i18n";
 
-type Target = { id: number; employeeNumber: number; name: string; role?: string };
+type Target = { id: number; employeeNumber: number; name: string; role?: string; workMode?: string };
 
 type Props = {
   employee: Target | null;
@@ -27,12 +27,18 @@ type Props = {
 
 export default function ChangeRoleDialog({ employee, onClose, onChanged }: Props) {
   const [role, setRole] = useState<Role>("EMPLOYEE");
+  const [workMode, setWorkMode] = useState<WorkMode>("FIXED");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+
+  const initialMode = (employee?.workMode as WorkMode | undefined) ?? "FIXED";
+  const roleChanged = role !== employee?.role;
+  const modeChanged = workMode !== initialMode;
 
   useEffect(() => {
     if (!employee) return;
     setRole((employee.role as Role) ?? "EMPLOYEE");
+    setWorkMode((employee.workMode as WorkMode | undefined) ?? "FIXED");
     setError("");
   }, [employee]);
 
@@ -41,11 +47,26 @@ export default function ChangeRoleDialog({ employee, onClose, onChanged }: Props
     setError("");
     setSaving(true);
     try {
-      await api(`/admin/employees/${employee.id}/role`, {
-        method: "PATCH",
-        body: JSON.stringify({ role }),
-      });
-      onChanged(tf("role.changed", { name: employee.name, role: ROLE_META[role].label }));
+      // Two endpoints on purpose: the role guards (your own, the last admin)
+      // must not block a work-mode change, which has none.
+      const messages: string[] = [];
+      if (roleChanged) {
+        await api(`/admin/employees/${employee.id}/role`, {
+          method: "PATCH",
+          body: JSON.stringify({ role }),
+        });
+        messages.push(tf("role.changed", { name: employee.name, role: ROLE_META[role].label }));
+      }
+      if (modeChanged) {
+        await api(`/admin/employees/${employee.id}/work-mode`, {
+          method: "PATCH",
+          body: JSON.stringify({ workMode }),
+        });
+        messages.push(
+          tf("workMode.changed", { name: employee.name, mode: t(`workMode.${workMode}` as TranslationKey) })
+        );
+      }
+      onChanged(messages.join(" "));
       onClose();
     } catch (err) {
       setError((err as Error).message);
@@ -81,6 +102,25 @@ export default function ChangeRoleDialog({ employee, onClose, onChanged }: Props
             {ROLE_META[role].help}
           </Typography>
 
+          <FormControl fullWidth>
+            <InputLabel>{t("workMode.label")}</InputLabel>
+            <Select
+              value={workMode}
+              label={t("workMode.label")}
+              onChange={(e) => setWorkMode(e.target.value as WorkMode)}
+            >
+              {WORK_MODES.map((value) => (
+                <MenuItem key={value} value={value}>
+                  {t(`workMode.${value}` as TranslationKey)}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+
+          <Typography variant="caption" color="text.secondary">
+            {t(`workMode.${workMode}.help` as TranslationKey)}
+          </Typography>
+
           <Alert severity="info" variant="outlined">
             {t("role.appliesImmediately")}
           </Alert>
@@ -92,7 +132,7 @@ export default function ChangeRoleDialog({ employee, onClose, onChanged }: Props
         <Button
           variant="contained"
           onClick={() => void submit()}
-          disabled={saving || role === employee?.role}
+          disabled={saving || (!roleChanged && !modeChanged)}
         >
           {saving ? t("common.saving") : t("role.save")}
         </Button>
