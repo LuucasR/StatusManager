@@ -46,6 +46,7 @@ export function filterTasks(tasks: Task[], filters: TaskFilters) {
     return (
       fold(task.title).includes(query) ||
       fold(task.description).includes(query) ||
+      fold(task.groupName ?? "").includes(query) ||
       task.participants.some(
         (participant) =>
           fold(participant.name).includes(query) ||

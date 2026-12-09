@@ -360,6 +360,7 @@ router.get("/archived", requireAdmin, async (req, res) => {
       OR: [
         { title: { contains: q, mode: "insensitive" } },
         { description: { contains: q, mode: "insensitive" } },
+        { groupName: { contains: q, mode: "insensitive" } },
         ...(id ? [{ id }] : []),
       ],
     });
@@ -402,6 +403,29 @@ router.get("/:id", async (req, res) => {
  * else's waits PENDING for an admin, and only on approval does it start its
  * clock, open its chat and tell its participants.
  */
+/**
+ * Who did it, for the text of a notification. Read at write time, like every
+ * other name a notification carries: the row is a snapshot and has to stay
+ * readable once the account is renamed or deleted.
+ */
+async function actorName(employeeId: number) {
+  const actor = await prisma.employee.findUnique({ where: { id: employeeId }, select: { name: true } });
+  return actor?.name ?? "Someone";
+}
+
+/**
+ * The TASK_STATE text, signed: the people on a task want to know WHO moved it,
+ * not only that it moved. `byChecklist` = it reached Done because the actor
+ * ticked its last checklist item rather than by dragging it.
+ */
+async function movedBody(actorId: number, title: string, state: TaskState, byChecklist = false) {
+  const name = await actorName(actorId);
+  const label = TASK_STATE_META[state].label;
+  return byChecklist
+    ? `${name} ticked the last item of "${title}" and it moved to ${label}`
+    : `${name} moved "${title}" to ${label}`;
+}
+
 router.post("/", async (req, res) => {
   const parsed = createTaskSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -446,6 +470,7 @@ router.post("/", async (req, res) => {
         projectId: project.id,
         title: parsed.data.title,
         description: parsed.data.description,
+        groupName: parsed.data.groupName ?? null,
         state: parsed.data.state,
         startsAt: parsed.data.startsAt,
         endsAt: parsed.data.endsAt,
@@ -724,6 +749,7 @@ router.patch("/:id", requireTaskManagement, async (req, res) => {
     select: {
       title: true,
       description: true,
+      groupName: true,
       state: true,
       startsAt: true,
       endsAt: true,
@@ -842,6 +868,7 @@ router.patch("/:id", requireTaskManagement, async (req, res) => {
       data: {
         title: parsed.data.title,
         description: parsed.data.description,
+        groupName: parsed.data.groupName,
         state: parsed.data.state,
         startsAt: parsed.data.startsAt,
         endsAt: parsed.data.endsAt,
@@ -994,7 +1021,7 @@ router.patch("/:id", requireTaskManagement, async (req, res) => {
       actorId,
       type: "TASK_STATE",
       title: task.title,
-      body: `"${task.title}" moved to ${TASK_STATE_META[task.state].label}`,
+      body: await movedBody(actorId, task.title, task.state, autoCompleted && !stateChanged),
       taskId: id,
     });
   }
@@ -1056,7 +1083,7 @@ router.patch("/:id/state", async (req, res) => {
     actorId: req.auth!.employeeId,
     type: "TASK_STATE",
     title: task.title,
-    body: `"${task.title}" moved to ${TASK_STATE_META[task.state].label}`,
+    body: await movedBody(req.auth!.employeeId, task.title, task.state),
     taskId: id,
   });
 
@@ -1114,7 +1141,7 @@ router.post("/:id/restore", requireAdmin, async (req, res) => {
     actorId: req.auth!.employeeId,
     type: "TASK_STATE",
     title: task.title,
-    body: `"${task.title}" is back on the board in ${TASK_STATE_META[task.state].label}`,
+    body: `${await actorName(req.auth!.employeeId)} brought "${task.title}" back to the board in ${TASK_STATE_META[task.state].label}`,
     taskId: id,
   });
 
@@ -1351,7 +1378,7 @@ router.patch("/:id/checklist/:itemId", async (req, res) => {
       actorId: req.auth!.employeeId,
       type: "TASK_STATE",
       title: task.title,
-      body: `"${task.title}" moved to ${TASK_STATE_META[task.state].label}`,
+      body: await movedBody(req.auth!.employeeId, task.title, task.state, true),
       taskId: id,
     });
   }

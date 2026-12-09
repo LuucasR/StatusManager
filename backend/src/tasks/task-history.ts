@@ -90,6 +90,7 @@ export function taskEditEvents(input: {
   current: {
     title: string;
     description: string;
+    groupName?: string | null;
     startsAt: Date;
     endsAt: Date;
     state: TaskState;
@@ -105,6 +106,7 @@ export function taskEditEvents(input: {
   next: {
     title?: string;
     description?: string;
+    groupName?: string | null;
     startsAt?: Date;
     endsAt?: Date;
     state?: TaskState;
@@ -120,6 +122,9 @@ export function taskEditEvents(input: {
   if (next.title !== undefined && next.title !== current.title) edited.push("title");
   if (next.description !== undefined && next.description !== current.description) {
     edited.push("description");
+  }
+  if (next.groupName !== undefined && next.groupName !== (current.groupName ?? null)) {
+    edited.push("group");
   }
   if (
     (next.startsAt && next.startsAt.getTime() !== current.startsAt.getTime()) ||

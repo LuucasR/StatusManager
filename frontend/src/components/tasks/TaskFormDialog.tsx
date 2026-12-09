@@ -1,5 +1,6 @@
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
   Dialog,
@@ -20,7 +21,11 @@ import ParticipantSelect from "./ParticipantSelect";
 import { fromLocalInputValue, toLocalInputValue } from "./datetime";
 import type { ChecklistPriority, Task, TaskParticipant } from "./types";
 import type { TaskPayload } from "./tasksApi";
-import { t } from "../../i18n";
+import { t, tf } from "../../i18n";
+import { groupKey } from "./taskGroups";
+
+/** Matches the backend's limit (task-validation.ts). */
+const MAX_GROUP = 60;
 
 type Props = {
   open: boolean;
@@ -34,6 +39,8 @@ type Props = {
   canSetArchiveDate?: boolean;
   /** Admins only: save a new task as a draft. */
   canDraft?: boolean;
+  /** The project's existing groups, offered as suggestions. */
+  groups?: string[];
 };
 
 /**
@@ -84,8 +91,11 @@ export default function TaskFormDialog({
   needsApproval = false,
   canSetArchiveDate = false,
   canDraft = false,
+  groups = [],
 }: Props) {
   const [title, setTitle] = useState("");
+  // "" = no group.
+  const [group, setGroup] = useState("");
   const [description, setDescription] = useState("");
   const [startsAt, setStartsAt] = useState("");
   const [endsAt, setEndsAt] = useState("");
@@ -131,6 +141,7 @@ export default function TaskFormDialog({
 
     if (task) {
       setTitle(task.title);
+      setGroup(task.groupName ?? "");
       setDescription(task.description);
       setStartsAt(toLocalInputValue(task.startsAt));
       setEndsAt(toLocalInputValue(task.endsAt));
@@ -153,6 +164,7 @@ export default function TaskFormDialog({
     } else {
       const range = defaultRange();
       setTitle("");
+      setGroup("");
       setDescription("");
       setStartsAt(range.startsAt);
       setEndsAt(range.endsAt);
@@ -163,6 +175,16 @@ export default function TaskFormDialog({
     }
     setDraft(false);
   }, [open, task, employees]);
+
+  /**
+   * The spelling already in use when the typed name is the same group written
+   * differently ("day two" for "Day two"), so the lane keeps one name.
+   */
+  function canonicalGroup(value: string) {
+    const key = groupKey(value);
+    if (!key) return null;
+    return groups.find((name) => groupKey(name) === key) ?? value.trim();
+  }
 
   async function submit() {
     setError("");
@@ -200,6 +222,7 @@ export default function TaskFormDialog({
         {
           title: title.trim(),
           description: description.trim(),
+          groupName: canonicalGroup(group),
           startsAt: fromLocalInputValue(startsAt),
           endsAt: fromLocalInputValue(endsAt),
           participantIds: participants.map((participant) => participant.id),
@@ -258,6 +281,31 @@ export default function TaskFormDialog({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             autoFocus
+          />
+
+          <Autocomplete
+            freeSolo
+            options={groups}
+            inputValue={group}
+            onInputChange={(_event, value) => setGroup(value.slice(0, MAX_GROUP))}
+            filterOptions={(options, state) => {
+              const key = groupKey(state.inputValue);
+              const matches = key
+                ? options.filter((name) => groupKey(name)!.includes(key))
+                : options;
+              return matches;
+            }}
+            renderInput={(params) => (
+              <TextField
+                {...params}
+                label={t("taskForm.group")}
+                helperText={
+                  group.trim() && !groups.some((name) => groupKey(name) === groupKey(group))
+                    ? tf("taskForm.groupNew", { name: group.trim() })
+                    : t("taskForm.groupHint")
+                }
+              />
+            )}
           />
 
           <TextField

@@ -8,6 +8,19 @@ import { z } from "zod";
  */
 const dateInput = z.coerce.date();
 
+/**
+ * The task's group ("Day two"). Blank clears it, like null; absent on update =
+ * leave it as it is, so clients built before groups (the Android app ships its
+ * bundle) do not wipe it when they save.
+ */
+const groupName = z
+  .string()
+  .trim()
+  .max(60)
+  .nullable()
+  .optional()
+  .transform((value) => (value === undefined ? undefined : value || null));
+
 const participantIds = z
   .array(z.number().int().positive())
   .min(1, "The task needs at least one participant")
@@ -70,6 +83,7 @@ export const createTaskSchema = z
     projectId: z.number().int().positive(),
     title: z.string().trim().min(3).max(120),
     description: z.string().trim().min(1).max(2000),
+    groupName,
     startsAt: dateInput,
     endsAt: dateInput,
     state: z.nativeEnum(TaskState).optional().default(TaskState.PENDING),
@@ -108,6 +122,7 @@ export const updateTaskSchema = z
   .object({
     title: z.string().trim().min(3).max(120).optional(),
     description: z.string().trim().min(1).max(2000).optional(),
+    groupName,
     startsAt: dateInput.optional(),
     endsAt: dateInput.optional(),
     state: z.nativeEnum(TaskState).optional(),

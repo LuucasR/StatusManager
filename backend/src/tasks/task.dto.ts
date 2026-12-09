@@ -97,6 +97,8 @@ export function toTaskDto(task: TaskWithInclude | TaskWithDetail, calendar: Work
     projectId: task.projectId,
     title: task.title,
     description: task.description,
+    // Tasks sharing a group are drawn in one lane of the board. null = none.
+    groupName: task.groupName,
     state: task.state,
     startsAt: task.startsAt,
     endsAt: task.endsAt,

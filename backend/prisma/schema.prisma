@@ -333,6 +333,9 @@ model Task {
   /// TEXT validated by Zod against TASK_COLORS rather than a Postgres enum, so a
   /// new colour is a code change and not a migration.
   color                   String?
+  /// Optional group ("Day two"): tasks sharing one are drawn together in one
+  /// lane of the board. Free text, compared case-insensitively by the client.
+  groupName               String?
   /// Existing tasks and tasks created by an ADMIN are APPROVED.
   approval                TaskApproval @default(APPROVED)
   /// Who approved or rejected it. A plain id with no relation: the UI only
@@ -362,6 +365,7 @@ model Task {
   @@index([pinned, endsAt])
   @@index([approval])
   @@index([projectId])
+  @@index([projectId, groupName])
 }
 
 /// One stretch of time a task spent in IN_PROGRESS. A row is opened every time

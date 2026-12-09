@@ -66,6 +66,11 @@ export type Task = {
   projectId: number;
   title: string;
   description: string;
+  /**
+   * The group it belongs to ("Day two"); tasks sharing one share a lane of the
+   * board. null = none. Optional: older backends do not send it.
+   */
+  groupName?: string | null;
   state: TaskState;
   startsAt: string;
   endsAt: string;

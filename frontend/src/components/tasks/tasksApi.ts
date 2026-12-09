@@ -6,6 +6,8 @@ export type TaskPayload = {
   projectId?: number;
   title: string;
   description: string;
+  /** The task's group; null = none. */
+  groupName: string | null;
   startsAt: string;
   endsAt: string;
   participantIds: number[];

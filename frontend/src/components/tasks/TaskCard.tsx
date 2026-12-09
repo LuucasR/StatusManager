@@ -9,13 +9,13 @@ import {
   BedtimeRounded,
   MoreVertRounded,
   PersonOffRounded,
+  PushPinRounded,
   ScheduleRounded,
 } from "@mui/icons-material";
 import {
   Avatar,
   AvatarGroup,
   Box,
-  Chip,
   Divider,
   IconButton,
   ListItemIcon,
@@ -23,7 +23,6 @@ import {
   Menu,
   MenuItem,
   Paper,
-  Stack,
   Tooltip,
   Typography,
 } from "@mui/material";
@@ -37,8 +36,8 @@ import {
   TASK_COLOR_HEX,
   checklistProgress,
   daysUntilArchive,
-  noteVars,
   participantColor,
+  stateVars,
   taskColorLabel,
   type Task,
   type TaskColor,
@@ -54,6 +53,8 @@ type Props = {
   canColor?: boolean;
   /** Copy drawn inside the DragOverlay: no drag, no menu. */
   overlay?: boolean;
+  /** The board lane (group) it sits in; a drop only lands in its own. */
+  lane?: string;
   onOpen?: (task: Task) => void;
   onMove?: (taskId: number, state: TaskState) => void;
   onPin?: (task: Task, pinned: boolean) => void;
@@ -83,6 +84,7 @@ export default function TaskCard({
   canEdit,
   canColor = false,
   overlay = false,
+  lane,
   onOpen,
   onMove,
   onPin,
@@ -101,7 +103,7 @@ export default function TaskCard({
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: overlay ? `overlay-${task.id}` : task.id,
     disabled: !canMove || overlay,
-    data: { state: task.state },
+    data: { state: task.state, lane },
   });
 
   const daysLeft = daysUntilArchive(task);
@@ -113,13 +115,12 @@ export default function TaskCard({
 
   return (
     // The Paper is only the draggable anchor: dnd-kit writes `transform` onto it,
-    // so it has to stay free of one of its own. Everything that makes it look
-    // like a note - paper, tilt, shadow, pin - lives on .task-note inside it.
+    // so it has to stay free of one of its own. The visible card is .task-tile.
     <Paper
       {...dragProps}
       elevation={0}
       style={{
-        ...noteVars(task),
+        ...stateVars(task.state),
         "--task-flag": flag,
         ...(overlay ? {} : { transform: CSS.Translate.toString(transform), transition }),
       }}
@@ -127,6 +128,7 @@ export default function TaskCard({
         "task-card",
         task.pinned ? "pinned" : "",
         flag ? "flagged" : "",
+        task.state === "DONE" ? "is-done" : "",
         isDragging && !overlay ? "dragging" : "",
         overlay ? "task-card-overlay" : "",
       ]
@@ -137,151 +139,141 @@ export default function TaskCard({
         "&:active": { cursor: canMove ? "grabbing" : "default" },
       }}
     >
-      <Box className="task-note">
-        {/* The pin carries the state colour. The paper tone varies per task so the
-            wall looks physical, which is exactly why it must not encode state. */}
-        <Box className="task-note-pin" aria-hidden />
-
+      <Box className="task-tile">
         {/* Colour cannot be the only carrier of the state. */}
         <span className="sr-only">{tf("board.statusLabel", { state: meta.label })}</span>
-        {task.pinned && <span className="sr-only">{t("board.pinnedLabel")}</span>}
         {task.color && (
           <span className="sr-only">
             {tf("board.flaggedLabel", { color: taskColorLabel(task.color) })}
           </span>
         )}
 
-        <Stack direction="row" spacing={1} sx={{ alignItems: "start" }}>
+        <Box className="task-tile-top">
           {task.color && (
             <Tooltip title={taskColorLabel(task.color)}>
-              <FlagRounded sx={{ fontSize: 18, mt: 0.25, color: flag }} aria-hidden />
+              <FlagRounded className="task-tile-icon" sx={{ color: flag }} aria-hidden />
             </Tooltip>
           )}
-          <Typography
-            variant="subtitle2"
-            className="task-card-title"
-            sx={{ flex: 1, fontWeight: 700 }}
-            onClick={() => onOpen?.(task)}
-          >
+          {task.pinned && (
+            <Tooltip title={t("board.pinnedTooltip")}>
+              <PushPinRounded className="task-tile-icon pin" aria-label={t("board.pinnedLabel")} />
+            </Tooltip>
+          )}
+          <Typography component="span" className="task-card-title" onClick={() => onOpen?.(task)}>
             {task.title}
           </Typography>
 
           {!overlay && (
             <IconButton
               size="small"
+              className="task-tile-menu"
               aria-label={tf("board.cardActions", { title: task.title })}
               onClick={(event) => {
                 event.stopPropagation();
                 setMenuAnchor(event.currentTarget);
               }}
-              // dnd-kit's pointer sensor swallows the event unless we stop it here.
+              // dnd-kit's sensors swallow the event unless we stop it here.
               onPointerDown={(event) => event.stopPropagation()}
-              sx={{ color: "var(--note-ink-soft)" }}
+              onMouseDown={(event) => event.stopPropagation()}
+              onTouchStart={(event) => event.stopPropagation()}
             >
               <MoreVertRounded fontSize="small" />
             </IconButton>
           )}
-        </Stack>
+        </Box>
 
-        <Typography variant="body2" className="task-card-desc">
-          {task.description}
-        </Typography>
-
-        <Stack direction="row" spacing={0.75} sx={{ alignItems: "center", mt: 1.5 }}>
-          <ScheduleRounded sx={{ fontSize: 15, color: "var(--note-ink-soft)" }} />
-          <Typography variant="caption" sx={{ fontWeight: 600 }}>
-            {formatRange(task.startsAt, task.endsAt)}
+        {task.description && (
+          <Typography component="p" className="task-card-desc">
+            {task.description}
           </Typography>
-          <Box sx={{ flex: 1 }} />
-          {/* Real time spent In progress; the range on the left is only the deadline. */}
-          {(workedMs > 0 || task.inProgressSince) && (
-            <Chip
-              size="small"
-              className="note-chip"
-              label={tf("task.realTimeChip", { time: formatMsDuration(workedMs) })}
-            />
-          )}
-        </Stack>
+        )}
 
-        <Stack direction="row" spacing={1} sx={{ alignItems: "center", mt: 1.5 }}>
-          {task.participants.length === 0 ? (
-            <Chip
-              size="small"
-              className="note-chip note-chip-warn"
-              icon={<PersonOffRounded />}
-              label={t("board.noParticipants")}
-            />
-          ) : (
-            <AvatarGroup
-              max={4}
-              sx={{ "& .MuiAvatar-root": { width: 26, height: 26, fontSize: 11, fontWeight: 700 } }}
-              slotProps={{
-                surplus: {
-                  sx: { bgcolor: "var(--note-chip-bg)", color: "var(--note-ink-soft)" },
-                },
-              }}
-            >
-              {task.participants.map((participant) => (
-                <Tooltip
-                  key={participant.id}
-                  title={`#${participant.employeeNumber} ${participant.name}`}
-                >
-                  <Avatar sx={{ bgcolor: participantColor(participant.id), color: "#fff" }}>
-                    {initials(participant.name)}
-                  </Avatar>
-                </Tooltip>
-              ))}
-            </AvatarGroup>
-          )}
+        {progress.total > 0 && (
+          <Box
+            className="task-tile-bar"
+            role="img"
+            // The bare bar means nothing read out on its own.
+            aria-label={tf("board.checklistProgress", progress)}
+          >
+            <span style={{ width: `${(progress.done / progress.total) * 100}%` }} />
+          </Box>
+        )}
 
-          <Box sx={{ flex: 1 }} />
-
+        <Box className="task-tile-meta">
+          <span className="task-tile-fact">
+            <ScheduleRounded aria-hidden />
+            {formatRange(task.startsAt, task.endsAt)}
+          </span>
           {progress.total > 0 && (
-            <Chip
-              size="small"
-              className="note-chip"
-              icon={<ChecklistRounded />}
-              label={`${progress.done}/${progress.total}`}
-              // The bare "2/3" means nothing read out on its own, same reason the
-              // state gets its own sr-only line above.
-              aria-label={tf("board.checklistProgress", progress)}
-            />
+            <span className="task-tile-fact" aria-hidden>
+              <ChecklistRounded />
+              {progress.done}/{progress.total}
+            </span>
           )}
-
           {task.commentsCount > 0 && (
-            <Stack
-              direction="row"
-              spacing={0.5}
-              sx={{ alignItems: "center", color: "var(--note-ink-soft)" }}
+            <span
+              className="task-tile-fact"
               aria-label={tf("board.commentCount", { count: task.commentsCount })}
             >
-              <ChatBubbleOutlineRounded sx={{ fontSize: 14 }} />
-              <Typography variant="caption">{task.commentsCount}</Typography>
-            </Stack>
+              <ChatBubbleOutlineRounded aria-hidden />
+              {task.commentsCount}
+            </span>
           )}
-        </Stack>
+          {/* Real time spent In progress; the range is only the deadline. */}
+          {(workedMs > 0 || task.inProgressSince) && (
+            <span className="task-tile-fact">
+              {tf("task.realTimeChip", { time: formatMsDuration(workedMs) })}
+            </span>
+          )}
+          {task.autoPausedAt && (
+            <Tooltip title={t("board.pausedOvernight")}>
+              <span className="task-tile-fact" aria-label={t("board.pausedOvernight")}>
+                <BedtimeRounded aria-hidden />
+              </span>
+            </Tooltip>
+          )}
+          {showArchiveWarning && (
+            <span className="task-tile-fact warn">
+              <Inventory2Rounded aria-hidden />
+              {archiveLabel(daysLeft)}
+            </span>
+          )}
 
-        {task.autoPausedAt && (
-          <Box sx={{ mt: 1.25 }}>
-            <Chip
-              size="small"
-              className="note-chip"
-              icon={<BedtimeRounded />}
-              label={t("board.pausedOvernight")}
-            />
+          <Box className="task-tile-people">
+            {task.participants.length === 0 ? (
+              <Tooltip title={t("board.noParticipants")}>
+                <span className="task-tile-fact warn" aria-label={t("board.noParticipants")}>
+                  <PersonOffRounded aria-hidden />
+                </span>
+              </Tooltip>
+            ) : (
+              <AvatarGroup
+                max={4}
+                sx={{
+                  "& .MuiAvatar-root": {
+                    width: 22,
+                    height: 22,
+                    fontSize: 10,
+                    fontWeight: 700,
+                    borderWidth: 1.5,
+                    borderColor: "var(--surface)",
+                  },
+                }}
+              >
+                {task.participants.map((participant) => (
+                  <Tooltip
+                    key={participant.id}
+                    title={`#${participant.employeeNumber} ${participant.name}`}
+                  >
+                    <Avatar sx={{ bgcolor: participantColor(participant.id), color: "#fff" }}>
+                      {initials(participant.name)}
+                    </Avatar>
+                  </Tooltip>
+                ))}
+              </AvatarGroup>
+            )}
           </Box>
-        )}
-
-        {showArchiveWarning && (
-          <Box sx={{ mt: 1.25 }}>
-            <Chip
-              size="small"
-              className="note-chip note-chip-warn"
-              icon={<Inventory2Rounded />}
-              label={archiveLabel(daysLeft)}
-            />
-          </Box>
-        )}
+        </Box>
       </Box>
 
       <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>

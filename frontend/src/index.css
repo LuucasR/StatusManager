@@ -61,7 +61,7 @@ body {
 }
 
 /* Card panel: rounded, a hairline border and a soft two-layer shadow. */
-.hud-panel, .status-card, .task-column.task-column, .auth-card {
+.hud-panel, .status-card, .auth-card {
   border-radius: var(--radius) !important;
   border: 1px solid var(--border) !important;
   box-shadow: 0 1px 2px var(--shadow), 0 12px 32px -18px var(--shadow-strong) !important;
@@ -99,133 +99,105 @@ a { color: var(--accent); font-weight: 700; text-decoration: none; }
 .mini-timer { font: 700 24px ui-monospace, monospace; margin-top: 24px !important; color: var(--text); }
 .section-title { margin: 10px 0 22px; }
 .table-card { overflow-x: auto; border-radius: 18px !important; }
-/* Task board. Colours arrive through custom properties (--accent, --soft,
-   --tint, --ink) set by stateVars() in components/tasks/types.ts; soft/tint/ink
-   are color-mix() expressions over var(--surface), so they follow the theme.
-   The doubled class (.task-card.task-card) raises specificity to 0-2-0 to beat
-   the global MuiPaper override without !important, and unlike a descendant
-   selector it also applies to the DragOverlay, which renders outside
-   .task-board. */
-.task-board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; align-items: start; margin-top: 28px; }
-/* One state picked in the filter bar: a single, not over-wide column. */
-.task-board.task-board-single { grid-template-columns: minmax(0, 640px); }
+/* Task board: lanes (one per task group) crossed with the three states.
+   State colours arrive through custom properties (--accent, --soft, --tint,
+   --ink) set by stateVars() in components/tasks/types.ts; they are color-mix()
+   expressions over var(--surface), so they follow the theme. --lane is the
+   group's colour (labelColor), --board-cols how many states are drawn.
+
+   No inner scrollers and no fixed column height: compact cards and lanes that
+   fold away are what keep the page short, and a single page scroll is the only
+   one that works well on a phone. */
+.task-board { --board-cols: 3; margin-top: 24px; display: flex; flex-direction: column; gap: 12px; }
 /* People picked in the filter bar: the board plus their checklist items on the right. */
 .task-board-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
-.task-board-layout .task-board.task-board-single { grid-template-columns: minmax(0, 1fr); }
-.member-items-panel.member-items-panel { margin-top: 28px; padding: 0; overflow: hidden; display: flex; flex-direction: column; max-height: calc(100dvh - 250px); }
+.member-items-panel.member-items-panel { margin-top: 24px; padding: 0; overflow: hidden; display: flex; flex-direction: column; max-height: calc(100dvh - 250px); }
 .member-items-body { overflow-y: auto; }
 @media (max-width: 1100px) { .task-board-layout { grid-template-columns: 1fr; } .member-items-panel.member-items-panel { max-height: none; } }
-/* Bounded height + an internal scroller. Without this the column grew with
-   its card count and dragged the page down with it. dnd-kit auto-scrolls
-   scrollable droppables, so dragging into a scrolled column still works.
-   The head sits outside the scroller (flex sibling), so it stays put without
-   needing position: sticky. */
-.task-column.task-column {
-  display: flex;
-  flex-direction: column;
-  background: var(--surface);
-  padding: 0;
-  overflow: hidden;
-  min-height: 240px;
-  max-height: calc(100dvh - 250px);
-  overflow: hidden;
-  transition: background-color .18s ease;
-}
-.task-column.task-column.over { background: var(--tint); }
-.task-column-head { flex: none; display: flex; align-items: center; gap: 9px; padding: 15px 16px 13px; background: var(--soft); box-shadow: inset 0 3px 0 0 var(--accent); }
+
+/* State headers, drawn once and sticky under the AppBar: the lanes below line
+   up with them, so no lane repeats them. */
+.task-board-head { position: sticky; top: 64px; z-index: 3; display: grid; grid-template-columns: repeat(var(--board-cols), minmax(0, 1fr)); gap: 10px; padding: 8px 0; background: var(--bg); }
+.task-board-head-cell { display: flex; align-items: center; gap: 9px; padding: 10px 14px; border-radius: 10px; background: var(--soft); box-shadow: inset 0 -3px 0 0 var(--accent); }
 .task-column-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); flex: none; }
 .task-column-title { font: 800 12px/1 "Inter", "Segoe UI", sans-serif; letter-spacing: .1em; color: var(--ink); }
-.task-column-count { margin-left: auto; min-width: 22px; height: 22px; padding: 0 7px; display: grid; place-items: center; border-radius: 999px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--border); font: 700 12px ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .04em; color: var(--ink); }
-/* The cork surface. Generated rather than shipped as an image: it stays
-   themeable and adds nothing to the bundle. The layers are speckles at
-   different sizes and offsets over a tan base, which is what stops it reading
-   as flat colour.
+.task-column-count { margin-left: auto; min-width: 22px; height: 22px; padding: 0 7px; display: grid; place-items: center; border-radius: 999px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--border); font: 700 12px ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--ink); }
 
-   background-attachment stays default (scroll), so the cork holds still while
-   the notes scroll over it - the board is a wall, not a conveyor belt. */
-.task-column-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  /* overflow-y on its own makes the other axis `auto` too, and the tilted
-     notes poke past the content box - which would grow a horizontal
-     scrollbar on every column. The inline padding is the room they tilt into. */
-  overflow-x: hidden;
-  /* Reaching the end of a column must not start scrolling the page under it. */
-  overscroll-behavior: contain;
-  padding: 18px 16px 22px;
-  background:
-    radial-gradient(circle at 22% 28%, var(--cork-fleck) 0 1.4px, transparent 1.8px),
-    radial-gradient(circle at 72% 62%, var(--cork-fleck-2) 0 2.1px, transparent 2.6px),
-    radial-gradient(circle at 48% 82%, var(--cork-fleck) 0 1.1px, transparent 1.5px),
-    radial-gradient(circle at 88% 14%, var(--cork-fleck-2) 0 1.6px, transparent 2px),
-    var(--cork);
-  background-size: 29px 29px, 43px 43px, 37px 37px, 53px 53px, auto;
-  box-shadow: inset 0 2px 10px var(--cork-shade);
-  scrollbar-width: thin;
-  scrollbar-color: var(--cork-shade) transparent;
-  transition: box-shadow .18s ease;
-}
-.task-column-body::-webkit-scrollbar { width: 10px; }
-.task-column-body::-webkit-scrollbar-track { background: transparent; }
-.task-column-body::-webkit-scrollbar-thumb { background: var(--cork-shade); border: 3px solid transparent; background-clip: padding-box; border-radius: 999px; }
-.task-column-body::-webkit-scrollbar-thumb:hover { background: var(--accent); }
-.task-column.over .task-column-body { box-shadow: inset 0 0 0 2px var(--accent); }
-.task-column-empty { display: grid; place-items: center; gap: 6px; padding: 26px 12px; border-radius: 3px; border: 1.5px dashed var(--cork-shade); color: var(--cork-ink); text-shadow: 0 1px 1px var(--cork-ink-halo); text-align: center; }
-.task-drop-hint { display: grid; place-items: center; min-height: 68px; border-radius: 3px; border: 2px dashed var(--cork-ink); background: color-mix(in srgb, var(--accent) 30%, transparent); color: var(--cork-ink); text-shadow: 0 1px 1px var(--cork-ink-halo); font: 700 12px "Inter", "Segoe UI", sans-serif; }
+/* Phone: one state at a time behind tabs, sticky like the header. */
+.task-board-tabs.task-board-tabs { position: sticky; top: calc(56px + env(safe-area-inset-top, 0px)); z-index: 3; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; min-height: 46px; }
+.task-board-tabs .MuiTab-root { min-height: 46px; padding: 6px 8px; text-transform: none; font-weight: 700; font-size: 13px; }
+.task-board-tabs .MuiTabs-indicator { height: 3px; }
+.task-tab-label { display: inline-flex; align-items: center; gap: 6px; }
+.task-tab-label .task-column-count { margin-left: 2px; min-width: 20px; height: 20px; font-size: 11px; }
 
-/* A note is two elements, and it has to stay that way.
+.task-board-tools { display: flex; justify-content: flex-end; gap: 4px; margin: -4px 0 -6px; }
 
-   .task-card is the draggable: dnd-kit writes `transform` onto it, so it can
-   carry no transform of its own - a tilt here is wiped the instant you pick
-   the note up. It is therefore a bare, transparent anchor.
+.task-lane { border: 1px solid var(--border); border-left: 4px solid var(--lane, var(--border)); border-radius: 12px; background: color-mix(in srgb, var(--lane, var(--surface)) 5%, var(--surface)); overflow: hidden; }
+/* No groups at all: no frame, the cells sit straight on the page. */
+.task-lane.bare { border: 0; background: none; border-radius: 0; overflow: visible; }
+.task-lane-head { display: flex; align-items: center; gap: 4px; padding: 4px 6px 4px 0; }
+.task-lane.closed .task-lane-head { padding-block: 2px; }
+.task-lane-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 0; background: none; color: var(--text); cursor: pointer; text-align: left; font: inherit; border-radius: 8px; }
+.task-lane-toggle:hover { background: color-mix(in srgb, var(--lane) 8%, transparent); }
+.task-lane-toggle:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+.task-lane-chevron { flex: none; color: var(--muted); transition: transform .18s ease; }
+.task-lane.closed .task-lane-chevron { transform: rotate(-90deg); }
+.task-lane-name.task-lane-name { min-width: 0; font-weight: 800; font-size: 15px; }
+.task-lane-count { flex: none; min-width: 22px; height: 20px; padding: 0 7px; display: grid; place-items: center; border-radius: 999px; background: color-mix(in srgb, var(--lane) 16%, var(--surface)); font: 700 11px ui-monospace, SFMono-Regular, Consolas, monospace; }
+.task-lane-progress { flex: none; width: 90px; height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--text) 10%, transparent); overflow: hidden; }
+.task-lane-progress > span { display: block; height: 100%; background: #2eae70; border-radius: inherit; }
+.task-lane-done.task-lane-done { flex: none; color: var(--muted); white-space: nowrap; }
+.task-lane-states { display: inline-flex; gap: 4px; margin-left: auto; }
+.task-lane-states > span { min-width: 20px; height: 20px; padding: 0 6px; display: grid; place-items: center; border-radius: 999px; background: var(--soft); color: var(--ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); font: 700 11px ui-monospace, SFMono-Regular, Consolas, monospace; }
+.task-lane-body { display: grid; grid-template-columns: repeat(var(--board-cols), minmax(0, 1fr)); gap: 10px; padding: 0 10px 10px; }
+.task-lane.bare .task-lane-body { padding: 0; }
 
-   .task-note inside it is the paper, and owns the tilt, the shadow and the pin.
+/* A cell: one group's cards in one state. */
+.task-cell { display: flex; flex-direction: column; gap: 8px; min-height: 48px; padding: 8px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 5%, transparent); transition: background-color .15s ease, box-shadow .15s ease; }
+/* One state drawn: the cards flow in a grid rather than one long file. */
+.task-cell.wide { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); align-items: start; }
+.task-cell.hint { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent); }
+.task-cell.over { background: var(--tint); box-shadow: inset 0 0 0 2px var(--accent); }
+.task-cell-empty { display: grid; place-items: center; min-height: 32px; padding: 6px; border-radius: 8px; border: 1.5px dashed color-mix(in srgb, var(--text) 14%, transparent); color: var(--faint); font: 600 12px "Inter", "Segoe UI", sans-serif; text-align: center; grid-column: 1 / -1; }
+.task-cell.hint .task-cell-empty { border-color: var(--accent); color: var(--ink); }
 
-   These selectors are deliberately NOT scoped under .task-board: the
-   DragOverlay renders its copy outside it, and scoping would leave the note
-   you are dragging looking like the old flat card. */
-.task-card.task-card {
-  position: relative;
-  overflow: visible;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  touch-action: none;
-}
+/* A card is two elements, and it has to stay that way: .task-card is the
+   draggable, and dnd-kit writes `transform` onto it, so it carries no look of
+   its own; .task-tile inside it is the card. Not scoped under .task-board: the
+   DragOverlay renders its copy outside it. Doubled class to beat the global
+   MuiPaper override without !important. */
+.task-card.task-card { position: relative; padding: 0; border: 0; border-radius: 10px; background: transparent; box-shadow: none; overflow: visible; touch-action: manipulation; }
 .task-card:focus-visible { outline: none; }
-.task-card:focus-visible .task-note { outline: 3px solid var(--accent); outline-offset: 3px; }
+.task-card:focus-visible .task-tile { outline: 3px solid var(--accent); outline-offset: 2px; }
+.task-tile { position: relative; padding: 9px 8px 9px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); box-shadow: inset 3px 0 0 0 var(--accent), 0 1px 2px var(--shadow); color: var(--text); transition: box-shadow .15s ease, transform .15s ease, opacity .15s ease; }
+.task-card:hover .task-tile { box-shadow: inset 3px 0 0 0 var(--accent), 0 6px 16px -8px var(--shadow-strong); transform: translateY(-1px); }
+/* The admin's colour flag takes over the edge and rings the card, so it reads
+   at a glance even though the edge normally carries the state. */
+.task-card.flagged .task-tile { border-color: color-mix(in srgb, var(--task-flag) 70%, transparent); box-shadow: inset 4px 0 0 0 var(--task-flag), 0 0 0 1px color-mix(in srgb, var(--task-flag) 50%, transparent); }
+/* Finished work steps back, without hiding. */
+.task-card.is-done .task-tile { opacity: .72; }
+.task-card.is-done:hover .task-tile { opacity: 1; }
+.task-card.dragging .task-tile { opacity: .3; }
+.task-card.task-card-overlay { cursor: grabbing; }
+.task-card-overlay .task-tile { transform: rotate(1.5deg) scale(1.03); box-shadow: inset 3px 0 0 0 var(--accent), 0 20px 36px -14px var(--shadow-strong); opacity: 1; }
 
-.task-note {
-  /* Fixed, not theme tokens: the note is light paper on cork in both themes. */
-  --note-ink: #23233a;
-  --note-ink-soft: #55556e;
-  --note-chip-bg: rgba(35, 35, 58, .09);
-  --note-chip-ink: #45455c;
-  --note-warn-bg: rgba(150, 85, 8, .16);
-  --note-warn-ink: #6d3f06;
+.task-tile-top { display: flex; align-items: flex-start; gap: 4px; }
+.task-tile-icon.task-tile-icon { flex: none; font-size: 16px; margin-top: 2px; }
+.task-tile-icon.pin { color: #d9901f; transform: rotate(30deg); }
+.task-card-title.task-card-title { flex: 1; min-width: 0; font-weight: 700; font-size: 13.5px; line-height: 1.35; cursor: pointer; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.task-card-title:hover { text-decoration: underline; }
+.task-tile-menu.task-tile-menu { flex: none; margin: -4px -2px -4px 0; padding: 3px; color: var(--muted); }
+.task-card-desc.task-card-desc { margin: 2px 22px 0 0; font-size: 12.5px; line-height: 1.4; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.task-tile-bar { margin: 7px 2px 0 0; height: 4px; border-radius: 999px; background: color-mix(in srgb, var(--text) 10%, transparent); overflow: hidden; }
+.task-tile-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.task-card.is-done .task-tile-bar > span { background: #2eae70; }
+.task-tile-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 7px; }
+.task-tile-fact { display: inline-flex; align-items: center; gap: 3px; font: 600 11.5px/1.3 "Inter", "Segoe UI", sans-serif; color: var(--muted); white-space: nowrap; }
+.task-tile-fact .MuiSvgIcon-root { font-size: 14px; }
+.task-tile-fact.warn { padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--warning) 18%, transparent); color: color-mix(in srgb, var(--warning) 55%, var(--text)); }
+.task-tile-people { margin-left: auto; display: flex; }
 
-  position: relative;
-  padding: 24px 14px 14px;
-  background: var(--paper, #fdf3bf);
-  color: var(--note-ink);
-  border-radius: 2px;
-  /* Rotating about the pin rather than the centre is what makes it read as
-     hanging from it instead of floating. */
-  transform: rotate(var(--tilt, 0deg));
-  transform-origin: 50% 10px;
-  box-shadow: 0 1px 1px rgba(0, 0, 0, .2), 0 10px 16px -10px rgba(0, 0, 0, .55);
-  transition: transform .18s ease, box-shadow .18s ease;
-}
-/* Straightens and lifts on hover: the affordance for 'you can pick this up'. */
-.task-card:hover .task-note {
-  transform: rotate(0deg) translateY(-3px);
-  box-shadow: 0 2px 3px rgba(0, 0, 0, .22), 0 18px 26px -12px rgba(0, 0, 0, .6);
-}
-.task-card:active .task-note { transform: rotate(0deg) translateY(-1px); }
-
+/* Shared by the dashboard's team notes. */
 .task-note-pin {
   position: absolute;
   top: 5px;
@@ -241,59 +213,6 @@ a { color: var(--accent); font-weight: 700; text-decoration: none; }
 }
 /* A pinned task gets a brass pin with a ring, so it is distinguishable from
    the state colour alone (there is also an sr-only label on it). */
-.task-card.pinned .task-note-pin {
-  background:
-    radial-gradient(circle at 34% 30%, rgba(255, 255, 255, .8) 0 22%, transparent 46%),
-    #d9901f;
-  box-shadow: 0 2px 3px rgba(0, 0, 0, .45), 0 0 0 3px rgba(217, 144, 31, .3);
-}
-
-/* MUI's text.secondary follows the THEME, and the paper does not - in dark mode
-   it would put pale grey on a pale note. The note owns its ink instead. */
-.task-note .MuiTypography-root { color: inherit; }
-.task-note .task-card-desc,
-.task-note .MuiTypography-caption { color: var(--note-ink-soft); }
-
-.note-chip.note-chip {
-  height: 22px;
-  font-size: 11px;
-  font-weight: 700;
-  border: 0;
-  background: var(--note-chip-bg);
-  color: var(--note-chip-ink);
-}
-.note-chip.note-chip .MuiChip-icon { font-size: 14px; color: inherit; }
-.note-chip-warn.note-chip-warn { background: var(--note-warn-bg); color: var(--note-warn-ink); }
-
-/* The admin's colour flag: a marker stripe down the left edge plus a ring, so it
-   reads at a glance across the wall. Deliberately NOT the paper tone, which is
-   decorative per task (notePaper.ts) and must stay meaningless. */
-.task-card.flagged .task-note::before {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 6px;
-  background: var(--task-flag);
-  border-radius: 2px 0 0 2px;
-}
-.task-card.flagged .task-note::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border: 2px solid color-mix(in srgb, var(--task-flag) 70%, transparent);
-  border-radius: 2px;
-  pointer-events: none;
-}
-.task-card.dragging .task-note { opacity: .3; box-shadow: none; }
-.task-card.task-card-overlay { cursor: grabbing; }
-.task-card-overlay .task-note {
-  transform: rotate(calc(var(--tilt, 0deg) + 2deg)) scale(1.04);
-  transition: none;
-  box-shadow: 0 3px 5px rgba(0, 0, 0, .25), 0 26px 40px -16px rgba(0, 0, 0, .7);
-}
-.task-card-title { cursor: pointer; }
-.task-card-title:hover { text-decoration: underline; }
-.task-card-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 4px !important; }
 .task-comment { background: var(--surface-2); border-radius: 14px !important; padding: 12px 14px; }
 
 /* Floating chat. Same convention as the task block: doubled class to beat the
@@ -325,9 +244,8 @@ a { color: var(--accent); font-weight: 700; text-decoration: none; }
 
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
-@media (max-width: 1100px) { .task-board { gap: 12px; } .task-column-body { padding: 12px; } }
-@media (max-width: 800px) { .auth-grid { grid-template-columns: 1fr; gap: 20px; } .brand-panel { display: none; } .auth-card { padding: 28px; } .status-grid, .employee-grid, .task-board { grid-template-columns: 1fr; } .page-heading { align-items: start; flex-direction: column; } .timer { font-size: 38px; } .task-column.task-column { min-height: 0; max-height: none; } /* Both axes, not just overflow-y: a `visible` paired with a non-visible value on the other axis computes to `auto`, so the column would have kept its own scroller here. */ .task-column-body { overflow: visible; } .task-column-head { position: sticky; top: 0; z-index: 2; } .chat-window.chat-window { inset: 0; width: 100%; height: 100dvh; max-height: none; border-radius: 0; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); } }
-@media (prefers-reduced-motion: reduce) { .task-card.task-card, .task-column.task-column, .task-column-body, .chat-window.chat-window, .chat-launcher, .chat-row { transition: none; animation: none; } .task-card.task-card:hover, .task-card.task-card:active, .task-card.task-card-overlay { transform: none; } }
+@media (max-width: 800px) { .auth-grid { grid-template-columns: 1fr; gap: 20px; } .brand-panel { display: none; } .auth-card { padding: 28px; } .status-grid, .employee-grid { grid-template-columns: 1fr; } .page-heading { align-items: start; flex-direction: column; } .timer { font-size: 38px; } .task-board-tools { justify-content: stretch; } .task-board-tools .MuiButton-root { flex: 1; } .task-lane-progress { display: none; } .task-lane-body { padding: 0 6px 6px; } .task-cell { padding: 6px; } .chat-window.chat-window { inset: 0; width: 100%; height: 100dvh; max-height: none; border-radius: 0; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); } }
+@media (prefers-reduced-motion: reduce) { .task-card.task-card, .task-tile, .task-cell, .task-lane-chevron, .chat-window.chat-window, .chat-launcher, .chat-row { transition: none; animation: none; } .task-card:hover .task-tile, .task-card-overlay .task-tile { transform: none; } }
 
 /* Working calendar (admin). HUD language, not cork: this is configuration, not
    the board. The grid is six rows always - a month can span six weeks, and a

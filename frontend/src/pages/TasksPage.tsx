@@ -59,6 +59,7 @@ import {
 import type { AppOutletContext } from "../layouts/AppLayout";
 import { canManageTasks, isAdminRole, isStaff } from "../components/roles";
 import { t, tf } from "../i18n";
+import { groupNames } from "../components/tasks/taskGroups";
 
 /** A project's task board: the Tasks tab of /projects/:projectId. */
 export default function TasksPage({ projectId }: { projectId: number }) {
@@ -86,6 +87,8 @@ export default function TasksPage({ projectId }: { projectId: number }) {
       ).values(),
     ].sort((a, b) => a.name.localeCompare(b.name));
   }, [tasks, employees]);
+  // The project's groups, suggested by the task form.
+  const groups = useMemo(() => groupNames(tasks), [tasks]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -202,6 +205,31 @@ export default function TasksPage({ projectId }: { projectId: number }) {
     } catch (err) {
       setTasks(previous);
       handleError(err);
+    }
+  }
+
+  /**
+   * The lane menu's "move the whole group": every task of the lane the user may
+   * move, one PATCH each so every move is recorded and notified, signed, the
+   * same as a drag. Optimistic like handleMove; reloaded on any failure, since
+   * part of the batch may have gone through.
+   */
+  async function handleMoveGroup(taskIds: number[], state: TaskState) {
+    const ids = new Set(taskIds);
+    const previous = tasks;
+    setTasks((current) =>
+      current.map((task) =>
+        ids.has(task.id) && task.state !== state ? { ...task, state, boardPosition: null } : task
+      )
+    );
+    setError("");
+    try {
+      for (const id of taskIds) {
+        if (previous.find((task) => task.id === id)?.state !== state) await moveTask(id, state);
+      }
+    } catch (err) {
+      handleError(err);
+      void load();
     }
   }
 
@@ -526,6 +554,8 @@ export default function TasksPage({ projectId }: { projectId: number }) {
           role={me?.role}
           onOpen={(task) => void openDetailById(task.id)}
           onMove={handleMove}
+          onMoveGroup={handleMoveGroup}
+          projectId={projectId}
           onReorder={handleReorder}
           onColor={handleColor}
           onPin={handlePin}
@@ -554,6 +584,7 @@ export default function TasksPage({ projectId }: { projectId: number }) {
         needsApproval={!isAdmin}
         canSetArchiveDate={isAdmin}
         canDraft={isAdmin}
+        groups={groups}
         onClose={() => setFormOpen(false)}
         onSubmit={handleSubmit}
       />
