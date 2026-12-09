@@ -24,10 +24,16 @@ import { TOOL_PARAMS, describeAction, isWriteTool, makeCaller, runTool } from ".
  */
 
 export const ASSISTANT_MODELS = [
-  { id: "claude-opus-5-5", label: "Claude Opus 5.5" },
-  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
   { id: "claude-haiku-5-5", label: "Claude Haiku 5.5" },
+  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
+  { id: "claude-opus-5-5", label: "Claude Opus 5.5" },
 ] as const;
+/**
+ * Haiku by default: most requests are direct ("set me on lunch", "move #47 to
+ * Done") and it costs a small fraction of Opus. Anybody can pick a bigger model
+ * in the panel for a complex request; the choice is remembered per device.
+ */
+const DEFAULT_MODEL = "claude-haiku-5-5";
 const MODEL_IDS = ASSISTANT_MODELS.map((model) => model.id) as [string, ...string[]];
 /** Server-side refusal fallback exists for these; Haiku 5.5 has none. */
 const WITH_FALLBACK = new Set(["claude-opus-5-5", "claude-sonnet-5-5"]);
@@ -41,7 +47,7 @@ router.use(requireAuth);
 const client = env.ANTHROPIC_API_KEY ? new Anthropic({ apiKey: env.ANTHROPIC_API_KEY }) : null;
 
 router.get("/config", (_req, res) => {
-  res.json({ enabled: Boolean(client), models: ASSISTANT_MODELS, defaultModel: ASSISTANT_MODELS[0].id });
+  res.json({ enabled: Boolean(client), models: ASSISTANT_MODELS, defaultModel: DEFAULT_MODEL });
 });
 
 // Per person, not per IP: everybody behind one office router would share it.
