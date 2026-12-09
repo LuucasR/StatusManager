@@ -8,3 +8,6 @@ dist/
 
 # Dumps y scripts de la migracion Neon -> Supabase. Contienen datos de produccion.
 _migration/
+
+# Generated from tools/claude-skill by frontend/scripts/pack-skill.mjs on every build.
+frontend/public/downloads/statusmanager-skill.zip

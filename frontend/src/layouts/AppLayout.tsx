@@ -33,6 +33,7 @@ import SocketProvider from "../realtime/SocketProvider";
 import { closeSocket } from "../realtime/socket";
 import NotificationBell from "../components/notifications/NotificationBell";
 import ChatProvider from "../components/chat/ChatProvider";
+import AssistantLauncher from "../components/assistant/AssistantLauncher";
 import ChatLauncher from "../components/chat/ChatLauncher";
 import ActivityConfirmationDialog from "../components/activities/ActivityConfirmationDialog";
 import ItemDoneDialog from "../components/activities/ItemDoneDialog";
@@ -316,6 +317,7 @@ export default function AppLayout() {
       </Box>
 
       <ChatLauncher me={me ? { id: me.id, name: me.name } : null} />
+      <AssistantLauncher />
 
       {/* Here and not on the dashboard: the check has to be answerable from
           whatever page the person is on, or it disconnects them unasked. */}

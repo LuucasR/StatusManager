@@ -24,8 +24,8 @@ function secret() {
   return value;
 }
 
-export function generateToken(payload: AuthPayload) {
-  return jwt.sign(payload, secret(), { expiresIn: "1d" });
+export function generateToken(payload: AuthPayload, expiresIn: "1d" | "30d" = "1d") {
+  return jwt.sign(payload, secret(), { expiresIn });
 }
 
 export function verifyToken(token: string) {

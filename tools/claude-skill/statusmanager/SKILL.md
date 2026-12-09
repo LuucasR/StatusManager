@@ -1,0 +1,79 @@
+---
+name: statusmanager
+description: Act on the user's StatusManager app (the studio's task board and team dashboard) on their behalf - list, create, move, group, pin, edit or delete tasks, tick checklist items, comment, and change their status on the dashboard. Use when the user invokes /statusmanager or asks to do something in StatusManager.
+---
+
+# StatusManager
+
+You act on StatusManager **as the user**, through its HTTP API with their own access. Their role decides what they may do; the server enforces it. Everything goes through the helper next to this file:
+
+```
+node "$HOME/.claude/skills/statusmanager/sm.mjs" <command>
+```
+
+(If this skill was installed somewhere else, use the `sm.mjs` that sits next to this `SKILL.md`.)
+
+## First: check the access
+
+Run `node "$HOME/.claude/skills/statusmanager/sm.mjs" whoami`.
+
+- **Exit code 2 / `NOT_LOGGED_IN` or `SESSION_EXPIRED`:** tell the user, in their language, to open the StatusManager app, press the **Connect Claude Code** button (terminal icon in the top bar), press **Copy access for Claude**, and then run, themselves, at the Claude Code prompt:
+  `! node "$HOME/.claude/skills/statusmanager/sm.mjs" login`
+  Then stop and wait. Never ask them to paste the access line into the chat, and never read the clipboard or `~/.statusmanager/config.json` yourself.
+- Otherwise note their name and role, and go on.
+
+## Rules
+
+1. **Answer in the user's language.** Be brief.
+2. **Look before you act.** Never guess an id. Use `board` or `api GET` to find tasks, people and projects. If a name matches several, ask which.
+3. **Confirm every change.** Reading is free. Before ANY write (POST, PATCH, PUT, DELETE), show the exact list of changes - task id, title, what changes from what to what - and wait for an explicit yes. A yes covers that list only.
+4. **One call per task.** Do not batch around the API: every call records history and sends the signed notifications the team relies on.
+5. **Respect refusals.** HTTP 403 means their role cannot do it: say so; do not try another endpoint to get around it. HTTP 409 / 400: read the `code` and message and explain.
+6. **Never** read, reset or reveal passwords, touch accounts, or print the access token. Passwords are hashed and cannot be recovered; a lost password goes through the app's own reset request.
+7. After writing, report what changed and anything that failed.
+
+## Commands
+
+- `whoami` - the signed-in user and when the access expires.
+- `board [projectId]` - one line per task: `#id [STATE] title | project | group | dates | checklist | people id:name`.
+- `api METHOD /path [JSON]` - any API call. For a body with quotes or accents, pass `-` and send the JSON on stdin:
+  ```
+  node "$HOME/.claude/skills/statusmanager/sm.mjs" api PATCH /tasks/47 - <<'EOF'
+  {"groupName": "Day two"}
+  EOF
+  ```
+
+## API reference
+
+States: `PENDING`, `IN_PROGRESS`, `DONE`. Dashboard statuses: `AVAILABLE`, `WORKING`, `BREAK`, `LUNCH`, `MEETING`, `OFFLINE`. Colours: `RED ORANGE YELLOW GREEN BLUE PURPLE`. Roles: `EMPLOYEE`, `TASK_MANAGER`, `SUPERVISOR`, `ADMIN` ("board managers" = the last three).
+
+### Read
+| Call | What |
+|---|---|
+| `GET /activities/me` | The user, their status and current task. |
+| `GET /activities/team` | Active people with id, name, role, current status (the dashboard). |
+| `GET /projects` | Projects (id, name). |
+| `GET /tasks?projectId=N` | Tasks of a project (omit for all). |
+| `GET /tasks/:id` | One task in full: checklist item ids, comments, history. |
+| `GET /notifications` | The user's notifications. |
+
+### Tasks
+| Call | Body | Who |
+|---|---|---|
+| `PATCH /tasks/:id/state` | `{"state": "DONE"}` | Participants and board managers |
+| `PATCH /tasks/:id` | any of `title`, `description`, `groupName` (string, or `null` to remove), `startsAt`, `endsAt` (ISO dates), `participantIds` (replaces the list) | Board managers |
+| `POST /tasks` | `projectId`, `title` (≥3), `description`, `startsAt`, `endsAt`, `participantIds` (≥1), optional `groupName`, `checklist: [{"text": "...", "assigneeIds": []}]` | Anyone; a non-admin's task waits for approval |
+| `DELETE /tasks/:id` | - | Board managers |
+| `PATCH /tasks/:id/pin` | `{"pinned": true}` | Participants and board managers |
+| `PATCH /tasks/:id/color` | `{"color": "RED"}` or `{"color": null}` | Admins |
+| `PATCH /tasks/:id/checklist/:itemId` | `{"done": true}` | Participants and board managers |
+| `POST /tasks/:id/comments` | `{"body": "..."}` | Participants (the server decides) |
+| `POST /tasks/:id/approve`, `POST /tasks/:id/reject` (`{"reason": "..."}`), `POST /tasks/:id/activate` | - | Admins |
+
+Groups: tasks sharing a `groupName` ("Day two") are drawn together on the board. Compare names without case; reuse the spelling already in use.
+
+### Dashboard
+| Call | Body | Who |
+|---|---|---|
+| `POST /activities/status` | `{"status": "BREAK"}`; `OFFLINE` needs `"detail"` (≥3 chars); `WORKING` may add `"taskId"` and up to 3 `"checklistItemIds"` | The user, for themselves |
+| `POST /admin/employees/:id/status` | same body | Admins, for someone else |

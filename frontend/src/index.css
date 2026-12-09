@@ -467,3 +467,24 @@ a { color: var(--accent); font-weight: 700; text-decoration: none; }
   border: 1px solid var(--border);
 }
 .critical-gate .MuiDialog-paper { box-shadow: inset 0 4px 0 0 var(--danger), 0 24px 64px -16px var(--shadow-strong); }
+
+/* The in-app assistant: its button sits above the chat's, its window takes the
+   chat window's place (opening one closes the other). */
+.assistant-launcher.assistant-launcher { position: fixed; right: 28px; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); z-index: 1200; }
+.assistant-window.assistant-window { width: 400px; height: 600px; }
+.assistant-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.assistant-line { max-width: 88%; padding: 8px 11px; border-radius: 14px 14px 14px 4px; background: var(--surface-2); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.45; }
+.assistant-line.mine { align-self: flex-end; background: var(--accent); color: #fff; border-radius: 14px 14px 4px 14px; }
+.assistant-line.error { background: color-mix(in srgb, var(--danger) 16%, var(--surface)); }
+.assistant-done { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--success) 40%, var(--border)); }
+.assistant-confirm { padding: 10px 12px; border-radius: 12px; border: 1.5px solid var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+.assistant-action { padding: 6px 8px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); }
+@media (max-width: 800px) { .assistant-window.assistant-window { width: 100%; height: 100dvh; } }
+
+/* Downloads tab: the Claude Code skill card. */
+.skill-card.skill-card { padding: 24px; min-height: 0; }
+.skill-icon { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 14px; color: #fff; background: linear-gradient(135deg, var(--accent-base), color-mix(in srgb, var(--accent-2) 55%, var(--accent-base))); }
+.skill-steps { margin: 20px 0 0; padding-left: 22px; display: flex; flex-direction: column; gap: 14px; }
+.skill-steps > li::marker { font-weight: 800; color: var(--accent); }
+.skill-command { display: flex; align-items: center; gap: 6px; margin: 6px 0; padding: 6px 6px 6px 12px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); font: 13px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; overflow-x: auto; }
+.skill-command code { white-space: pre; }

@@ -31,6 +31,8 @@ import mapsRoutes from "./maps/maps.routes";
 import projectsRoutes from "./projects/projects.routes";
 import docsRoutes from "./docs/docs.routes";
 import notesRoutes from "./docs/notes.routes";
+import assistantRoutes from "./assistant/assistant.routes";
+import { INTERNAL_CALL_SECRET } from "./assistant/assistant.tools";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -81,8 +83,16 @@ app.use(
     windowMs: 15 * 60 * 1000,
     max: 900,
     standardHeaders: true,
+    // The assistant's own loopback calls (assistant.tools.ts) all come from
+    // 127.0.0.1: counted here they would drain one shared bucket for the whole
+    // team. They are already capped per person on /assistant.
+    skip: (req) => req.get("x-internal-call") === INTERNAL_CALL_SECRET,
   })
 );
+
+// Before the global parser: a conversation travels whole on every request and
+// outgrows 100kb. Rate-limited per person inside the router.
+app.use("/assistant", express.json({ limit: "2mb" }), assistantRoutes);
 
 app.use(express.json({ limit: "100kb" }));
 

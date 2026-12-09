@@ -41,6 +41,9 @@ const schema = z.object({
       { error: "FRONTEND_URL must be a comma-separated list of absolute URLs" }
     ),
   PORT: z.coerce.number().int().positive().default(3000),
+  // The in-app assistant. Optional: without it the assistant is simply off and
+  // its button never shows.
+  ANTHROPIC_API_KEY: z.preprocess((value) => (value === "" ? undefined : value), z.string().optional()),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
 });
 

@@ -15,6 +15,7 @@ import type { AppOutletContext } from "../layouts/AppLayout";
 import { t } from "../i18n";
 import { useOnReconnect, useSocketEvent } from "../realtime/useSocketEvent";
 import UtilityCard from "../components/downloads/UtilityCard";
+import ClaudeSkillCard from "../components/downloads/ClaudeSkillCard";
 import UtilityDialog from "../components/downloads/UtilityDialog";
 import {
   createUtility,
@@ -116,6 +117,8 @@ export default function DownloadsPage() {
           </Button>
         )}
       </Box>
+
+      <ClaudeSkillCard />
 
       {utilities.length === 0 ? (
         <Paper className="status-card" elevation={0} sx={{ p: 3, mt: 3 }}>

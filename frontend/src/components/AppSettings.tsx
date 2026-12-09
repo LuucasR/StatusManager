@@ -4,6 +4,7 @@ import {
   DnsRounded,
   LightModeRounded,
   PaletteRounded,
+  TerminalRounded,
   TranslateRounded,
   VolumeOffRounded,
   VolumeUpRounded,
@@ -11,6 +12,7 @@ import {
 import {
   Alert,
   Box,
+  Button,
   Dialog,
   DialogContent,
   DialogTitle,
@@ -19,6 +21,7 @@ import {
   ListItemText,
   Menu,
   MenuItem,
+  TextField,
   Tooltip,
   Typography,
 } from "@mui/material";
@@ -30,6 +33,7 @@ import { PALETTE_IDS, paletteSwatch } from "../theme/theme";
 import ServerAddressForm from "./ServerAddressForm";
 import { getApiUrl, isRuntimeConfigurable, switchServer } from "../serverConfig";
 import { isSoundOn, playChime, requestNotificationPermission, setSoundOn } from "../alerts/attention";
+import { api } from "../api";
 
 /**
  * Language picker and light/dark switch.
@@ -45,6 +49,32 @@ export default function AppSettings({ floating = false }: { floating?: boolean }
   const [paletteAnchor, setPaletteAnchor] = useState<null | HTMLElement>(null);
   const [serverOpen, setServerOpen] = useState(false);
   const [sound, setSound] = useState(isSoundOn);
+  const [claudeOpen, setClaudeOpen] = useState(false);
+  // Shown only when the clipboard refused it (some WebViews), to copy by hand.
+  const [claudeLine, setClaudeLine] = useState("");
+  const [claudeState, setClaudeState] = useState<"" | "copied" | "error">("");
+
+  /**
+   * One line with the server and a 30-day token, read by the skill's `login`
+   * command from the clipboard - the token never has to be typed or pasted
+   * into a chat.
+   */
+  async function copyClaudeToken() {
+    setClaudeState("");
+    setClaudeLine("");
+    try {
+      const { token } = await api<{ token: string }>("/auth/claude-token", { method: "POST" });
+      const line = `STATUSMANAGER ${getApiUrl()} ${token}`;
+      try {
+        await navigator.clipboard.writeText(line);
+        setClaudeState("copied");
+      } catch {
+        setClaudeLine(line);
+      }
+    } catch {
+      setClaudeState("error");
+    }
+  }
 
   function toggleSound() {
     const next = !sound;
@@ -114,6 +144,61 @@ export default function AppSettings({ floating = false }: { floating?: boolean }
           </IconButton>
         </Tooltip>
       )}
+
+      {!floating && (
+        <Tooltip title={t("claudeToken.open")}>
+          <IconButton color="inherit" onClick={() => setClaudeOpen(true)} aria-label={t("claudeToken.open")}>
+            <TerminalRounded />
+          </IconButton>
+        </Tooltip>
+      )}
+
+      <Dialog
+        open={claudeOpen}
+        onClose={() => {
+          setClaudeOpen(false);
+          setClaudeLine("");
+          setClaudeState("");
+        }}
+        fullWidth
+        maxWidth="sm"
+      >
+        <DialogTitle>{t("claudeToken.title")}</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" sx={{ mb: 1.5 }}>
+            {t("claudeToken.body")}
+          </Typography>
+          <Box component="pre" sx={{ p: 1.5, borderRadius: 1, bgcolor: "action.hover", fontSize: 13, whiteSpace: "pre-wrap", m: 0, mb: 1.5 }}>
+            {'! node "$HOME/.claude/skills/statusmanager/sm.mjs" login'}
+          </Box>
+          <Alert severity="warning" sx={{ mb: 2 }}>
+            {t("claudeToken.warning")}
+          </Alert>
+          <Button variant="contained" startIcon={<TerminalRounded />} onClick={() => void copyClaudeToken()}>
+            {t("claudeToken.copy")}
+          </Button>
+          {claudeState === "copied" && (
+            <Alert severity="success" sx={{ mt: 2 }}>
+              {t("claudeToken.copied")}
+            </Alert>
+          )}
+          {claudeState === "error" && (
+            <Alert severity="error" sx={{ mt: 2 }}>
+              {t("claudeToken.failed")}
+            </Alert>
+          )}
+          {claudeLine && (
+            <TextField
+              fullWidth
+              multiline
+              sx={{ mt: 2 }}
+              value={claudeLine}
+              helperText={t("claudeToken.manual")}
+              slotProps={{ htmlInput: { readOnly: true, onFocus: (event: React.FocusEvent<HTMLInputElement>) => event.target.select() } }}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
 
       {canChangeServer && (
         <Tooltip title={t("server.change")}>
