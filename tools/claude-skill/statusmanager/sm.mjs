@@ -6,6 +6,8 @@
 //   node sm.mjs logout           forget the saved access
 //   node sm.mjs whoami           who the saved access belongs to
 //   node sm.mjs board [project]  compact list of tasks (all projects, or one by id)
+//   node sm.mjs add-items TASK [JSON | -]
+//                                append checklist items to a task, keeping the ones it has
 //   node sm.mjs api METHOD PATH [JSON | -]
 //                                call the API as the user; "-" reads the JSON body from stdin
 //
@@ -92,6 +94,28 @@ function readStdin() {
   return readFileSync(0, "utf8");
 }
 
+/** The JSON body: inline, "-" for stdin, or none. */
+function readBody(raw) {
+  const text = raw === "-" ? readStdin() : raw;
+  if (!text?.trim()) return undefined;
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    fail(`INVALID_JSON: ${error.message}`);
+  }
+}
+
+/**
+ * Git Bash on Windows rewrites an argument that looks like a POSIX path before
+ * node sees it: "/tasks/47" arrives as "C:/Program Files/Git/tasks/47", and the
+ * server answers 404 for a route that exists. Undo that rewrite.
+ */
+function apiPath(path) {
+  if (!path) return path;
+  const mangled = /^[A-Za-z]:[\\/](?:.*?[\\/])?Git[\\/](?:usr[\\/])?(.*)$/i.exec(path);
+  return mangled ? `/${mangled[1].replace(/\\/g, "/")}` : path;
+}
+
 const [command, ...args] = process.argv.slice(2);
 
 switch (command) {
@@ -158,15 +182,33 @@ switch (command) {
     }
     break;
   }
+  case "add-items": {
+    // POST /tasks/:id/checklist appends: the items the task already has are not
+    // part of the request, so nothing can be deleted or unticked by mistake.
+    const taskId = Number(args[0]);
+    const items = readBody(args[1]);
+    if (!Number.isInteger(taskId) || taskId <= 0 || !Array.isArray(items) || items.length === 0) {
+      fail(`Usage: sm.mjs add-items TASK_ID '[{"text": "...", "assigneeIds": [8]}]'  (or "-" and the JSON on stdin; plain strings work too)`);
+    }
+    const fresh = items.map((item) => (typeof item === "string" ? { text: item } : item));
+    const before = await request("GET", `/tasks/${taskId}`);
+    const known = new Set(before.checklist.map((item) => item.id));
+    const saved = await request("POST", `/tasks/${taskId}/checklist`, { items: fresh });
+    const added = saved.checklist.filter((item) => !known.has(item.id));
+    console.log(
+      `#${taskId} ${saved.title}: added ${added.length} item(s), checklist now ${saved.checklist.length}.\n` +
+        added.map((item) => `  [${item.id}] ${item.text}`).join("\n")
+    );
+    break;
+  }
   case "api": {
-    const [method, path, raw] = args;
+    const [method, rawPath, raw] = args;
+    const path = apiPath(rawPath);
     if (!method || !path?.startsWith("/")) fail("Usage: sm.mjs api METHOD /path [JSON | -]");
-    const text = raw === "-" ? readStdin() : raw;
-    const body = text ? JSON.parse(text) : undefined;
-    const data = await request(method.toUpperCase(), path, body);
+    const data = await request(method.toUpperCase(), path, readBody(raw));
     console.log(JSON.stringify(data, null, 2));
     break;
   }
   default:
-    fail("Commands: login | logout | whoami | board [projectId] | api METHOD /path [JSON | -]");
+    fail("Commands: login | logout | whoami | board [projectId] | add-items TASK_ID [JSON | -] | api METHOD /path [JSON | -]");
 }

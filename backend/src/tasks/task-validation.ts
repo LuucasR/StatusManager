@@ -174,6 +174,18 @@ export const setChecklistItemSchema = z.object({
 });
 
 /**
+ * Appending items to an existing task's checklist, without sending the whole
+ * list back: the existing items are not part of the request, so nothing can be
+ * deleted or unticked by a caller that read the task a moment too early.
+ */
+export const addChecklistItemsSchema = z.object({
+  items: checklist.refine((items) => items.length > 0, "Add at least one item").refine(
+    (items) => items.every((item) => item.id === undefined),
+    "New items cannot carry an id"
+  ),
+});
+
+/**
  * Drag to reorder inside a task's checklist: the item ids in their new order.
  * Must be exactly the task's current items, checked in the route.
  */

@@ -42,6 +42,12 @@ Run `node "$HOME/.claude/skills/statusmanager/sm.mjs" whoami`.
   {"groupName": "Day two"}
   EOF
   ```
+- `add-items TASK_ID [JSON | -]` - **the way to add checklist items** to an existing task (`POST /tasks/:id/checklist`). It only appends; the items already there are untouched.
+  ```
+  node "$HOME/.claude/skills/statusmanager/sm.mjs" add-items 47 - <<'EOF'
+  [{"text": "Fix the door collision", "assigneeIds": [8]}, {"text": "Review lighting"}]
+  EOF
+  ```
 
 ## API reference
 
@@ -61,14 +67,17 @@ States: `PENDING`, `IN_PROGRESS`, `DONE`. Dashboard statuses: `AVAILABLE`, `WORK
 | Call | Body | Who |
 |---|---|---|
 | `PATCH /tasks/:id/state` | `{"state": "DONE"}` | Participants and board managers |
-| `PATCH /tasks/:id` | any of `title`, `description`, `groupName` (string, or `null` to remove), `startsAt`, `endsAt` (ISO dates), `participantIds` (replaces the list) | Board managers |
+| `PATCH /tasks/:id` | any of `title`, `description`, `groupName` (string, or `null` to remove), `startsAt`, `endsAt` (ISO dates), `participantIds` (replaces the list), `checklist` (see below) | Board managers |
 | `POST /tasks` | `projectId`, `title` (≥3), `description`, `startsAt`, `endsAt`, `participantIds` (≥1), optional `groupName`, `checklist: [{"text": "...", "assigneeIds": []}]` | Anyone; a non-admin's task waits for approval |
 | `DELETE /tasks/:id` | - | Board managers |
+| `POST /tasks/:id/checklist` | `{"items": [{"text": "...", "assigneeIds": [8]}]}`: appends items (an assignee must be a participant); optional `priority`, `label`, `description` | Board managers |
 | `PATCH /tasks/:id/pin` | `{"pinned": true}` | Participants and board managers |
 | `PATCH /tasks/:id/color` | `{"color": "RED"}` or `{"color": null}` | Admins |
 | `PATCH /tasks/:id/checklist/:itemId` | `{"done": true}` | Participants and board managers |
 | `POST /tasks/:id/comments` | `{"body": "..."}` | Participants (the server decides) |
 | `POST /tasks/:id/approve`, `POST /tasks/:id/reject` (`{"reason": "..."}`), `POST /tasks/:id/activate` | - | Admins |
+
+**Checklist edits.** `checklist` in `PATCH /tasks/:id` is the WHOLE list, in order: `[{"id": 12, "text": "...", "assigneeIds": [8]}, {"text": "new item"}]`. An item with its `id` keeps its tick; one without `id` is new; **an existing item left out is deleted**. To add items use `add-items` (or `POST /tasks/:id/checklist`), never this. To rename, reassign, reorder or delete, first `GET /tasks/:id`, send back every item you keep with its `id`, and show the user which items would be deleted before you send it. To tick one item use `PATCH /tasks/:id/checklist/:itemId`.
 
 Groups: tasks sharing a `groupName` ("Day two") are drawn together on the board. Compare names without case; reuse the spelling already in use.
 

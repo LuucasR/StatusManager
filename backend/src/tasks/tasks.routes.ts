@@ -11,6 +11,7 @@ import type { AuthPayload } from "../auth/auth.token";
 import { emitStatusChanged, emitTaskChanged, emitToEmployees } from "../realtime";
 import { TASK_DETAIL_INCLUDE, TASK_INCLUDE, toTaskDto } from "./task.dto";
 import {
+  addChecklistItemsSchema,
   archivedTasksQuerySchema,
   changeTaskColorSchema,
   changeTaskPinSchema,
@@ -1273,6 +1274,75 @@ router.put("/:id/checklist/order", requireTaskManagement, async (req, res) => {
 
   emitTaskChanged({ type: "checklist", taskId: id });
   res.json(toTaskDto(task, await loadWorkCalendar()));
+});
+
+/**
+ * Appending items to a task's checklist. PATCH /:id edits the list by taking it
+ * whole, which suits the edit dialog; a client that only wants to add something
+ * (the Claude Code skill, a quick-add box) would otherwise have to read the task
+ * and send every item back, and an item somebody added in between would be
+ * deleted. Same permission as editing the list: board managers.
+ */
+router.post("/:id/checklist", requireTaskManagement, async (req, res) => {
+  const id = parseId(req.params.id);
+  if (!id) return res.status(400).json({ code: "INVALID_ID", message: "Invalid identifier" });
+
+  const parsed = addChecklistItemsSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      code: "INVALID_CHECKLIST",
+      message: parsed.error.issues[0]?.message ?? "Invalid checklist items",
+    });
+  }
+  const { items } = parsed.data;
+
+  const owner = await prisma.task.findUnique({
+    where: { id },
+    select: { participants: { select: { employeeId: true } } },
+  });
+  if (!owner) return res.status(404).json({ code: "TASK_NOT_FOUND", message: "Task not found" });
+
+  const participants = new Set(owner.participants.map((link) => link.employeeId));
+  if (items.some((item) => item.assigneeIds.some((employeeId) => !participants.has(employeeId)))) {
+    return res.status(400).json(INVALID_ASSIGNEE);
+  }
+
+  const task = await prisma.$transaction(async (tx) => {
+    // Read inside the transaction so two quick adds do not both take the same
+    // position; positions are not unique, but the order should still be the
+    // order the items arrived in.
+    const last = await tx.taskChecklistItem.aggregate({ where: { taskId: id }, _max: { position: true } });
+    const start = (last._max.position ?? -1) + 1;
+    for (const [index, item] of items.entries()) {
+      await tx.taskChecklistItem.create({
+        data: {
+          taskId: id,
+          text: item.text,
+          position: start + index,
+          priority: item.priority ?? null,
+          label: item.label ?? null,
+          description: item.description ?? null,
+          assignees: { create: item.assigneeIds.map((employeeId) => ({ employeeId })) },
+        },
+      });
+    }
+    await recordTaskEvents(
+      tx,
+      id,
+      req.auth!.employeeId,
+      items.flatMap((item): TaskEventInput[] => [
+        { type: "ITEM_CREATED", itemText: item.text },
+        ...(item.priority ? [{ type: "ITEM_PRIORITY", itemText: item.text, detail: item.priority } as TaskEventInput] : []),
+        ...(item.label ? [{ type: "ITEM_LABEL", itemText: item.text, detail: item.label } as TaskEventInput] : []),
+        ...(item.description ? [{ type: "ITEM_DESCRIPTION", itemText: item.text, detail: "set" } as TaskEventInput] : []),
+        ...item.assigneeIds.map((targetId): TaskEventInput => ({ type: "ITEM_ASSIGNED", itemText: item.text, targetId })),
+      ])
+    );
+    return tx.task.findUniqueOrThrow({ where: { id }, include: TASK_INCLUDE });
+  });
+
+  emitTaskChanged({ type: "checklist", taskId: id });
+  res.status(201).json(toTaskDto(task, await loadWorkCalendar()));
 });
 
 /**
